@@ -193,6 +193,7 @@
           <div class="admin-toolbar">
             <input type="text" id="adminOrderSearch" placeholder="Search orders by Order ID, Customer Name, Phone, or UTR..." class="admin-search-input" />
             <button type="button" class="btn btn-outline-green" id="refreshOrdersBtn">🔄 Refresh Orders</button>
+            <button type="button" class="btn btn-green" onclick="exportOrdersCsv()">⬇️ Download Orders (CSV)</button>
             <button type="button" class="btn btn-outline-orange" onclick="clearCompletedOrders()">🧹 Clear Delivered/Cancelled</button>
             <button type="button" class="btn btn-danger" onclick="clearAllOrders()">🗑️ Clear All Orders</button>
             <button type="button" class="btn btn-danger" onclick="clearAllCustomers()">🧹 Delete All Customer Data</button>
@@ -205,6 +206,7 @@
           <div class="admin-toolbar">
             <input type="text" id="txSearch" placeholder="Search by BHIM UTR / Transaction ID, Order ID, or Phone..." class="admin-search-input" />
             <div class="tx-summary-pill" id="txSummaryPill">Total: ₹0.00 (0 txns)</div>
+            <button type="button" class="btn btn-green" onclick="exportOrdersCsv()">⬇️ Download Transactions (CSV)</button>
             <button type="button" class="btn btn-outline-orange" onclick="clearCompletedOrders()">🧹 Clear Delivered/Cancelled</button>
             <button type="button" class="btn btn-danger" onclick="clearAllOrders()">🗑️ Clear All Transactions</button>
             <button type="button" class="btn btn-danger" onclick="clearAllCustomers()">🧹 Delete All Customer Data</button>

@@ -639,6 +639,54 @@ async function clearAllCustomers() {
   }
 }
 
+function exportOrdersCsv() {
+  const orders = ownerState.orders || [];
+  if (!orders.length) {
+    showToast("No orders available to download.");
+    return;
+  }
+  const csvEscape = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const headers = [
+    "Order ID",
+    "Date",
+    "Customer Name",
+    "Phone",
+    "Delivery Address",
+    "Location",
+    "Items",
+    "Total Amount (INR)",
+    "Payment Method",
+    "UPI UTR / Ref",
+    "Status",
+    "Owner Note",
+  ];
+  const rows = orders.map((o) => [
+    o.order_code,
+    o.created_at,
+    o.customer_name,
+    o.customer_phone,
+    o.delivery_address,
+    o.delivery_lat && o.delivery_lng ? `${o.delivery_lat}, ${o.delivery_lng} (${o.location_label || ""})` : (o.location_label || ""),
+    o.items.map((i) => `${i.name} x ${i.qty} (Rs.${i.line_total})`).join("; "),
+    o.total_amount,
+    o.payment_method,
+    o.upi_utr,
+    o.status,
+    o.owner_note || "",
+  ]);
+  const csv = [headers, ...rows].map((r) => r.map(csvEscape).join(",")).join("\r\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `ArdhSanik_Orders_${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast(`Downloaded ${orders.length} order(s) to CSV!`);
+}
+
 async function deleteOwnerOrder(orderId, orderCode) {
   if (!confirm(`Delete order ${orderCode} and its payment transaction from database?`)) return;
   const res = await fetch(`/api/owner/orders/${orderId}`, { method: "DELETE" });
