@@ -1,0 +1,866 @@
+import json
+import os
+import sqlite3
+import uuid
+from datetime import datetime
+from functools import wraps
+from urllib.parse import quote
+
+from flask import Flask, jsonify, render_template, request, session
+from werkzeug.utils import secure_filename
+from seed_data import KAGGLE_GROCERY_SEED
+
+BASE_DIR = os.path.abspath(os.path.dirname(__file__))
+DB_PATH = os.path.join(BASE_DIR, "canteen.db")
+UPLOAD_DIR = os.path.join(BASE_DIR, "static", "uploads")
+ALLOWED_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+os.makedirs(UPLOAD_DIR, exist_ok=True)
+
+app = Flask(__name__)
+app.secret_key = os.environ.get("CANTEEN_SECRET_KEY", "ardhsanik-canteen-secret-2026")
+
+OWNER_PASSCODE = os.environ.get("OWNER_PASSCODE", "1234")
+
+STORE_DEFAULTS = {
+    "store_name": "ArdhSanik Canteen",
+    "owner_name": "Arbind Gupta",
+    "handler_name": "Ayush Kumar Gupta",
+    "helpline": "9006395087",
+    "bhim_upi_id": "9006395087@upi",
+    "upi_payee_name": "ArdhSanik Canteen",
+}
+
+
+def get_db():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db():
+    conn = get_db()
+    cur = conn.cursor()
+
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS products (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            brand TEXT NOT NULL DEFAULT 'Local',
+            category TEXT NOT NULL DEFAULT 'General',
+            unit TEXT NOT NULL DEFAULT '1 pc',
+            rate REAL NOT NULL,
+            in_stock INTEGER NOT NULL DEFAULT 1,
+            availability_note TEXT NOT NULL DEFAULT 'Available now',
+            image_emoji TEXT NOT NULL DEFAULT '🛒',
+            image_url TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS customers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            phone TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL DEFAULT '',
+            address TEXT NOT NULL DEFAULT '',
+            lat TEXT NOT NULL DEFAULT '',
+            lng TEXT NOT NULL DEFAULT '',
+            location_label TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS orders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            order_code TEXT NOT NULL UNIQUE,
+            customer_name TEXT NOT NULL,
+            customer_phone TEXT NOT NULL,
+            delivery_address TEXT NOT NULL,
+            delivery_lat TEXT NOT NULL DEFAULT '',
+            delivery_lng TEXT NOT NULL DEFAULT '',
+            location_label TEXT NOT NULL DEFAULT '',
+            items_json TEXT NOT NULL,
+            total_amount REAL NOT NULL,
+            payment_method TEXT NOT NULL DEFAULT 'BHIM UPI',
+            upi_utr TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'Confirmed (BHIM UPI)',
+            owner_note TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
+    # Safe column migrations for existing databases
+    prod_cols = {r[1] for r in cur.execute("PRAGMA table_info(products)").fetchall()}
+    if "image_url" not in prod_cols:
+        cur.execute("ALTER TABLE products ADD COLUMN image_url TEXT NOT NULL DEFAULT ''")
+
+    ord_cols = {r[1] for r in cur.execute("PRAGMA table_info(orders)").fetchall()}
+    if "owner_note" not in ord_cols:
+        cur.execute("ALTER TABLE orders ADD COLUMN owner_note TEXT NOT NULL DEFAULT ''")
+    if "delivery_lat" not in ord_cols:
+        cur.execute("ALTER TABLE orders ADD COLUMN delivery_lat TEXT NOT NULL DEFAULT ''")
+    if "delivery_lng" not in ord_cols:
+        cur.execute("ALTER TABLE orders ADD COLUMN delivery_lng TEXT NOT NULL DEFAULT ''")
+    if "location_label" not in ord_cols:
+        cur.execute("ALTER TABLE orders ADD COLUMN location_label TEXT NOT NULL DEFAULT ''")
+
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )
+        """
+    )
+
+    for key, val in STORE_DEFAULTS.items():
+        cur.execute(
+            "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
+            (key, val),
+        )
+
+    cur.execute("SELECT COUNT(*) FROM products")
+    if cur.fetchone()[0] == 0:
+        now = datetime.now().isoformat(timespec="seconds")
+        for item in KAGGLE_GROCERY_SEED:
+            cur.execute(
+                """
+                INSERT INTO products
+                (name, brand, category, unit, rate, in_stock, availability_note, image_emoji, description, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    item["name"],
+                    item["brand"],
+                    item["category"],
+                    item["unit"],
+                    float(item["rate"]),
+                    1 if item["in_stock"] else 0,
+                    item["availability_note"],
+                    item.get("image_emoji", "🛒"),
+                    item.get("description", ""),
+                    now,
+                    now,
+                ),
+            )
+
+    conn.commit()
+    conn.close()
+
+
+def owner_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        if not session.get("is_owner"):
+            return jsonify({"error": "Owner authentication required"}), 401
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+def row_to_product(row):
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "brand": row["brand"],
+        "category": row["category"],
+        "unit": row["unit"],
+        "rate": row["rate"],
+        "in_stock": bool(row["in_stock"]),
+        "availability_note": row["availability_note"],
+        "image_emoji": row["image_emoji"],
+        "image_url": row["image_url"],
+        "description": row["description"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def get_store_settings(conn):
+    cur = conn.execute("SELECT key, value FROM settings")
+    data = dict(STORE_DEFAULTS)
+    for row in cur.fetchall():
+        data[row["key"]] = row["value"]
+    return data
+
+
+@app.route("/")
+def index():
+    return render_template("index.html")
+
+
+@app.route("/owner")
+def owner_dashboard_page():
+    return render_template("owner.html")
+
+
+def _normalize_phone(raw_phone):
+    digits = "".join(ch for ch in str(raw_phone or "") if ch.isdigit())
+    if len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    return digits
+
+
+@app.route("/api/customer/status", methods=["GET"])
+def customer_status():
+    phone = session.get("customer_phone")
+    if not phone:
+        return jsonify({"logged_in": False, "customer": None})
+    conn = get_db()
+    row = conn.execute("SELECT * FROM customers WHERE phone = ?", (phone,)).fetchone()
+    conn.close()
+    if not row:
+        session.pop("customer_phone", None)
+        return jsonify({"logged_in": False, "customer": None})
+    return jsonify(
+        {
+            "logged_in": True,
+            "customer": {
+                "phone": row["phone"],
+                "name": row["name"],
+                "address": row["address"],
+                "lat": row["lat"],
+                "lng": row["lng"],
+                "location_label": row["location_label"],
+            },
+        }
+    )
+
+
+@app.route("/api/customer/login", methods=["POST"])
+def customer_login():
+    data = request.get_json(silent=True) or {}
+    phone = _normalize_phone(data.get("phone"))
+    name = str(data.get("name", "")).strip()
+    if len(phone) != 10:
+        return jsonify({"error": "Please enter a valid 10-digit mobile number."}), 400
+
+    now = datetime.now().isoformat(timespec="seconds")
+    conn = get_db()
+    existing = conn.execute("SELECT * FROM customers WHERE phone = ?", (phone,)).fetchone()
+    if existing:
+        if name and name != existing["name"]:
+            conn.execute(
+                "UPDATE customers SET name = ?, updated_at = ? WHERE phone = ?",
+                (name, now, phone),
+            )
+            conn.commit()
+    else:
+        conn.execute(
+            """
+            INSERT INTO customers (phone, name, created_at, updated_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (phone, name, now, now),
+        )
+        conn.commit()
+
+    row = conn.execute("SELECT * FROM customers WHERE phone = ?", (phone,)).fetchone()
+    conn.close()
+    session["customer_phone"] = phone
+    return jsonify(
+        {
+            "ok": True,
+            "customer": {
+                "phone": row["phone"],
+                "name": row["name"],
+                "address": row["address"],
+                "lat": row["lat"],
+                "lng": row["lng"],
+                "location_label": row["location_label"],
+            },
+        }
+    )
+
+
+@app.route("/api/customer/logout", methods=["POST"])
+def customer_logout():
+    session.pop("customer_phone", None)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/customer/location", methods=["PUT"])
+def save_customer_location():
+    phone = session.get("customer_phone")
+    if not phone:
+        return jsonify({"error": "Please login with your mobile number first."}), 401
+    data = request.get_json(silent=True) or {}
+    lat = str(data.get("lat", "")).strip()
+    lng = str(data.get("lng", "")).strip()
+    location_label = str(data.get("location_label", "")).strip()
+    address = str(data.get("address", "")).strip()
+    now = datetime.now().isoformat(timespec="seconds")
+
+    conn = get_db()
+    conn.execute(
+        """
+        UPDATE customers
+        SET lat = ?, lng = ?, location_label = ?,
+            address = CASE WHEN ? != '' THEN ? ELSE address END,
+            updated_at = ?
+        WHERE phone = ?
+        """,
+        (lat, lng, location_label, address, address, now, phone),
+    )
+    conn.commit()
+    conn.close()
+    return jsonify({"ok": True, "lat": lat, "lng": lng, "location_label": location_label})
+
+
+@app.route("/api/store-info", methods=["GET"])
+def store_info():
+    conn = get_db()
+    settings = get_store_settings(conn)
+    conn.close()
+    return jsonify(settings)
+
+
+@app.route("/api/products", methods=["GET"])
+def list_products():
+    q = (request.args.get("q") or "").strip()
+    category = (request.args.get("category") or "").strip()
+    stock = (request.args.get("stock") or "all").strip()
+    sort = (request.args.get("sort") or "name").strip()
+
+    sql = "SELECT * FROM products WHERE 1=1"
+    params = []
+
+    if q:
+        like_q = f"%{q}%"
+        sql += " AND (name LIKE ? OR brand LIKE ? OR category LIKE ? OR description LIKE ?)"
+        params.extend([like_q, like_q, like_q, like_q])
+
+    if category and category.lower() != "all":
+        sql += " AND category = ?"
+        params.append(category)
+
+    if stock == "in_stock":
+        sql += " AND in_stock = 1"
+    elif stock == "out_of_stock":
+        sql += " AND in_stock = 0"
+
+    if sort == "price_asc":
+        sql += " ORDER BY rate ASC, name ASC"
+    elif sort == "price_desc":
+        sql += " ORDER BY rate DESC, name ASC"
+    elif sort == "newest":
+        sql += " ORDER BY id DESC"
+    else:
+        sql += " ORDER BY in_stock DESC, name ASC"
+
+    conn = get_db()
+    rows = conn.execute(sql, params).fetchall()
+    cat_rows = conn.execute(
+        "SELECT DISTINCT category FROM products ORDER BY category ASC"
+    ).fetchall()
+    conn.close()
+
+    return jsonify(
+        {
+            "products": [row_to_product(r) for r in rows],
+            "categories": [c["category"] for c in cat_rows],
+        }
+    )
+
+
+@app.route("/api/owner/status", methods=["GET"])
+def owner_status():
+    return jsonify({"is_owner": bool(session.get("is_owner"))})
+
+
+@app.route("/api/owner/login", methods=["POST"])
+def owner_login():
+    data = request.get_json(silent=True) or {}
+    passcode = str(data.get("passcode", "")).strip()
+    if passcode == OWNER_PASSCODE:
+        session["is_owner"] = True
+        return jsonify({"ok": True, "message": "Welcome, Owner!"})
+    return jsonify({"error": "Invalid passcode. Please try again."}), 403
+
+
+@app.route("/api/owner/logout", methods=["POST"])
+def owner_logout():
+    session.pop("is_owner", None)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/owner/settings", methods=["PUT"])
+@owner_required
+def update_settings():
+    data = request.get_json(silent=True) or {}
+    bhim_upi_id = str(data.get("bhim_upi_id", "")).strip()
+    if not bhim_upi_id or "@" not in bhim_upi_id:
+        return jsonify({"error": "Please enter a valid BHIM UPI ID (e.g. 9006395087@upi)."}), 400
+
+    conn = get_db()
+    conn.execute(
+        "INSERT OR REPLACE INTO settings (key, value) VALUES ('bhim_upi_id', ?)",
+        (bhim_upi_id,),
+    )
+    conn.commit()
+    settings = get_store_settings(conn)
+    conn.close()
+    return jsonify(settings)
+
+
+@app.route("/api/owner/upload-photo", methods=["POST"])
+@owner_required
+def upload_product_photo():
+    if "photo" not in request.files:
+        return jsonify({"error": "No photo file provided."}), 400
+    file = request.files["photo"]
+    if not file or not file.filename:
+        return jsonify({"error": "No photo selected."}), 400
+    ext = os.path.splitext(file.filename)[1].lower()
+    if ext not in ALLOWED_IMAGE_EXTS:
+        return jsonify({"error": "Only PNG, JPG, JPEG, WEBP, or GIF images are allowed."}), 400
+
+    safe_name = secure_filename(os.path.splitext(file.filename)[0])[:40] or "product"
+    filename = f"{safe_name}_{uuid.uuid4().hex[:8]}{ext}"
+    file.save(os.path.join(UPLOAD_DIR, filename))
+    return jsonify({"image_url": f"/static/uploads/{filename}"}), 201
+
+
+@app.route("/api/products", methods=["POST"])
+@owner_required
+def add_product():
+    data = request.get_json(silent=True) or {}
+    name = str(data.get("name", "")).strip()
+    brand = str(data.get("brand", "Local")).strip() or "Local"
+    category = str(data.get("category", "Staples & Grains")).strip() or "Staples & Grains"
+    unit = str(data.get("unit", "1 pc")).strip() or "1 pc"
+    description = str(data.get("description", "")).strip()
+    image_emoji = str(data.get("image_emoji", "🛒")).strip() or "🛒"
+    image_url = str(data.get("image_url", "")).strip()
+    in_stock = bool(data.get("in_stock", True))
+    availability_note = str(data.get("availability_note", "")).strip()
+    if not availability_note:
+        availability_note = "Available now" if in_stock else "Currently out of stock"
+
+    try:
+        rate = float(data.get("rate", 0))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Rate must be a valid number."}), 400
+
+    if not name or rate <= 0:
+        return jsonify({"error": "Product name and positive rate are required."}), 400
+
+    now = datetime.now().isoformat(timespec="seconds")
+    conn = get_db()
+    cur = conn.execute(
+        """
+        INSERT INTO products
+        (name, brand, category, unit, rate, in_stock, availability_note, image_emoji, image_url, description, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            name,
+            brand,
+            category,
+            unit,
+            round(rate, 2),
+            1 if in_stock else 0,
+            availability_note,
+            image_emoji,
+            image_url,
+            description,
+            now,
+            now,
+        ),
+    )
+    product_id = cur.lastrowid
+    conn.commit()
+    row = conn.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
+    conn.close()
+    return jsonify(row_to_product(row)), 201
+
+
+@app.route("/api/products/<int:product_id>", methods=["PUT"])
+@owner_required
+def update_product(product_id):
+    conn = get_db()
+    existing = conn.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
+    if not existing:
+        conn.close()
+        return jsonify({"error": "Product not found."}), 404
+
+    data = request.get_json(silent=True) or {}
+    name = str(data.get("name", existing["name"])).strip() or existing["name"]
+    brand = str(data.get("brand", existing["brand"])).strip() or existing["brand"]
+    category = str(data.get("category", existing["category"])).strip() or existing["category"]
+    unit = str(data.get("unit", existing["unit"])).strip() or existing["unit"]
+    description = str(data.get("description", existing["description"])).strip()
+    image_emoji = str(data.get("image_emoji", existing["image_emoji"])).strip() or existing["image_emoji"]
+    image_url = str(data.get("image_url", existing["image_url"])).strip()
+
+    if "rate" in data:
+        try:
+            rate = float(data["rate"])
+        except (TypeError, ValueError):
+            conn.close()
+            return jsonify({"error": "Rate must be a valid number."}), 400
+        if rate <= 0:
+            conn.close()
+            return jsonify({"error": "Rate must be greater than 0."}), 400
+    else:
+        rate = existing["rate"]
+
+    in_stock = bool(data["in_stock"]) if "in_stock" in data else bool(existing["in_stock"])
+    availability_note = str(
+        data.get("availability_note", existing["availability_note"])
+    ).strip()
+    if not availability_note:
+        availability_note = "Available now" if in_stock else "Currently out of stock"
+
+    now = datetime.now().isoformat(timespec="seconds")
+    conn.execute(
+        """
+        UPDATE products
+        SET name = ?, brand = ?, category = ?, unit = ?, rate = ?, in_stock = ?,
+            availability_note = ?, image_emoji = ?, image_url = ?, description = ?, updated_at = ?
+        WHERE id = ?
+        """,
+        (
+            name,
+            brand,
+            category,
+            unit,
+            round(rate, 2),
+            1 if in_stock else 0,
+            availability_note,
+            image_emoji,
+            image_url,
+            description,
+            now,
+            product_id,
+        ),
+    )
+    conn.commit()
+    updated = conn.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
+    conn.close()
+    return jsonify(row_to_product(updated))
+
+
+@app.route("/api/products/<int:product_id>", methods=["DELETE"])
+@owner_required
+def delete_product(product_id):
+    conn = get_db()
+    cur = conn.execute("DELETE FROM products WHERE id = ?", (product_id,))
+    conn.commit()
+    conn.close()
+    if cur.rowcount == 0:
+        return jsonify({"error": "Product not found."}), 404
+    return jsonify({"ok": True, "deleted_id": product_id})
+
+
+@app.route("/api/products/out-of-stock", methods=["DELETE"])
+@owner_required
+def delete_out_of_stock():
+    conn = get_db()
+    cur = conn.execute("DELETE FROM products WHERE in_stock = 0")
+    conn.commit()
+    deleted_count = cur.rowcount
+    conn.close()
+    return jsonify({"ok": True, "deleted_count": deleted_count})
+
+
+@app.route("/api/orders", methods=["POST"])
+def create_order():
+    logged_phone = session.get("customer_phone")
+    if not logged_phone:
+        return jsonify(
+            {"error": "Please login with your mobile number before placing an order."}
+        ), 401
+
+    data = request.get_json(silent=True) or {}
+    customer_name = str(data.get("customer_name", "")).strip()
+    customer_phone = _normalize_phone(data.get("customer_phone")) or logged_phone
+    delivery_address = str(data.get("delivery_address", "")).strip()
+    delivery_lat = str(data.get("delivery_lat", "")).strip()
+    delivery_lng = str(data.get("delivery_lng", "")).strip()
+    location_label = str(data.get("location_label", "")).strip()
+    payment_method = str(data.get("payment_method", "")).strip()
+    upi_utr = str(data.get("upi_utr", "")).strip()
+    items = data.get("items") or []
+
+    if payment_method not in ("BHIM UPI", "Store Pickup (Pay Offline)"):
+        return jsonify(
+            {"error": "Payment method must be Store Pickup (Pay Offline) or BHIM UPI."}
+        ), 400
+
+    is_offline = payment_method == "Store Pickup (Pay Offline)"
+    if is_offline:
+        if not delivery_address:
+            delivery_address = "ArdhSanik Canteen — Offline Store Pickup"
+        if not upi_utr:
+            upi_utr = "OFFLINE-STORE-PICKUP"
+        order_status = "Booked (Offline Store Pickup)"
+    else:
+        if len(upi_utr) < 6:
+            return jsonify(
+                {"error": "Please enter a valid BHIM UPI Transaction / UTR Reference ID (min 6 characters)."}
+            ), 400
+        order_status = "Confirmed (BHIM UPI)"
+
+    if not customer_name or not customer_phone or not delivery_address:
+        return jsonify(
+            {"error": "Customer name, phone number, and delivery address are required."}
+        ), 400
+
+    if not isinstance(items, list) or len(items) == 0:
+        return jsonify({"error": "Your cart is empty."}), 400
+
+    conn = get_db()
+    verified_items = []
+    total_amount = 0.0
+
+    for entry in items:
+        pid = entry.get("product_id")
+        qty = int(entry.get("qty", 0))
+        if qty <= 0:
+            continue
+        row = conn.execute("SELECT * FROM products WHERE id = ?", (pid,)).fetchone()
+        if not row:
+            conn.close()
+            return jsonify({"error": f"Product ID {pid} no longer exists."}), 400
+        if not row["in_stock"]:
+            conn.close()
+            return jsonify(
+                {
+                    "error": f"{row['name']} is currently out of stock ({row['availability_note']})."
+                }
+            ), 400
+        line_total = round(row["rate"] * qty, 2)
+        total_amount += line_total
+        verified_items.append(
+            {
+                "product_id": row["id"],
+                "name": row["name"],
+                "unit": row["unit"],
+                "rate": row["rate"],
+                "qty": qty,
+                "line_total": line_total,
+            }
+        )
+
+    if not verified_items:
+        conn.close()
+        return jsonify({"error": "No valid items in order."}), 400
+
+    total_amount = round(total_amount, 2)
+    now = datetime.now().isoformat(timespec="seconds")
+
+    cur = conn.execute("SELECT COALESCE(MAX(id), 0) + 1001 FROM orders")
+    next_num = cur.fetchone()[0]
+    order_code = f"ASC-{next_num}"
+
+    conn.execute(
+        """
+        INSERT INTO orders
+        (order_code, customer_name, customer_phone, delivery_address, delivery_lat, delivery_lng, location_label, items_json, total_amount, payment_method, upi_utr, status, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            order_code,
+            customer_name,
+            customer_phone,
+            delivery_address,
+            delivery_lat,
+            delivery_lng,
+            location_label,
+            json.dumps(verified_items),
+            total_amount,
+            payment_method,
+            upi_utr,
+            order_status,
+            now,
+        ),
+    )
+    conn.execute(
+        """
+        UPDATE customers
+        SET name = ?, address = ?, lat = ?, lng = ?, location_label = ?, updated_at = ?
+        WHERE phone = ?
+        """,
+        (customer_name, delivery_address, delivery_lat, delivery_lng, location_label, now, logged_phone),
+    )
+    conn.commit()
+    settings = get_store_settings(conn)
+    conn.close()
+
+    return (
+        jsonify(
+            {
+                "order_code": order_code,
+                "customer_name": customer_name,
+                "customer_phone": customer_phone,
+                "delivery_address": delivery_address,
+                "delivery_lat": delivery_lat,
+                "delivery_lng": delivery_lng,
+                "location_label": location_label,
+                "items": verified_items,
+                "total_amount": total_amount,
+                "payment_method": payment_method,
+                "upi_utr": upi_utr,
+                "paid_to_upi": settings["bhim_upi_id"],
+                "status": order_status,
+                "created_at": now,
+            }
+        ),
+        201,
+    )
+
+
+@app.route("/api/orders/track", methods=["GET"])
+def track_orders():
+    q = (request.args.get("q") or "").strip()
+    if not q:
+        return jsonify({"orders": []})
+    conn = get_db()
+    rows = conn.execute(
+        """
+        SELECT * FROM orders
+        WHERE order_code = ? OR customer_phone = ?
+        ORDER BY id DESC
+        """,
+        (q.upper(), q),
+    ).fetchall()
+    conn.close()
+    orders = []
+    for r in rows:
+        orders.append(
+            {
+                "id": r["id"],
+                "order_code": r["order_code"],
+                "customer_name": r["customer_name"],
+                "customer_phone": r["customer_phone"],
+                "delivery_address": r["delivery_address"],
+                "delivery_lat": r["delivery_lat"],
+                "delivery_lng": r["delivery_lng"],
+                "location_label": r["location_label"],
+                "items": json.loads(r["items_json"]),
+                "total_amount": r["total_amount"],
+                "payment_method": r["payment_method"],
+                "upi_utr": r["upi_utr"],
+                "status": r["status"],
+                "created_at": r["created_at"],
+            }
+        )
+    return jsonify({"orders": orders})
+
+
+@app.route("/api/owner/orders", methods=["GET"])
+@owner_required
+def owner_orders():
+    conn = get_db()
+    rows = conn.execute("SELECT * FROM orders ORDER BY id DESC").fetchall()
+    conn.close()
+    orders = []
+    for r in rows:
+        orders.append(
+            {
+                "id": r["id"],
+                "order_code": r["order_code"],
+                "customer_name": r["customer_name"],
+                "customer_phone": r["customer_phone"],
+                "delivery_address": r["delivery_address"],
+                "delivery_lat": r["delivery_lat"],
+                "delivery_lng": r["delivery_lng"],
+                "location_label": r["location_label"],
+                "items": json.loads(r["items_json"]),
+                "total_amount": r["total_amount"],
+                "payment_method": r["payment_method"],
+                "upi_utr": r["upi_utr"],
+                "status": r["status"],
+                "owner_note": r["owner_note"],
+                "created_at": r["created_at"],
+            }
+        )
+    return jsonify({"orders": orders})
+
+
+@app.route("/api/owner/orders/<int:order_id>", methods=["PUT"])
+@owner_required
+def update_order_details(order_id):
+    conn = get_db()
+    existing = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+    if not existing:
+        conn.close()
+        return jsonify({"error": "Order not found."}), 404
+
+    data = request.get_json(silent=True) or {}
+    status = str(data.get("status", existing["status"])).strip() or existing["status"]
+    customer_name = str(data.get("customer_name", existing["customer_name"])).strip() or existing["customer_name"]
+    customer_phone = str(data.get("customer_phone", existing["customer_phone"])).strip() or existing["customer_phone"]
+    delivery_address = str(data.get("delivery_address", existing["delivery_address"])).strip() or existing["delivery_address"]
+    upi_utr = str(data.get("upi_utr", existing["upi_utr"])).strip() or existing["upi_utr"]
+    owner_note = str(data.get("owner_note", existing["owner_note"])).strip()
+
+    conn.execute(
+        """
+        UPDATE orders
+        SET status = ?, customer_name = ?, customer_phone = ?, delivery_address = ?, upi_utr = ?, owner_note = ?
+        WHERE id = ?
+        """,
+        (status, customer_name, customer_phone, delivery_address, upi_utr, owner_note, order_id),
+    )
+    conn.commit()
+    r = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+    conn.close()
+    return jsonify(
+        {
+            "ok": True,
+            "order": {
+                "id": r["id"],
+                "order_code": r["order_code"],
+                "customer_name": r["customer_name"],
+                "customer_phone": r["customer_phone"],
+                "delivery_address": r["delivery_address"],
+                "delivery_lat": r["delivery_lat"],
+                "delivery_lng": r["delivery_lng"],
+                "location_label": r["location_label"],
+                "items": json.loads(r["items_json"]),
+                "total_amount": r["total_amount"],
+                "payment_method": r["payment_method"],
+                "upi_utr": r["upi_utr"],
+                "status": r["status"],
+                "owner_note": r["owner_note"],
+                "created_at": r["created_at"],
+            },
+        }
+    )
+
+
+@app.route("/api/bhim-upi-link", methods=["GET"])
+def bhim_upi_link():
+    amount = request.args.get("amount", "0")
+    note = request.args.get("note", "ArdhSanik Canteen Grocery Order")
+    conn = get_db()
+    settings = get_store_settings(conn)
+    conn.close()
+    pa = quote(settings["bhim_upi_id"])
+    pn = quote(settings["upi_payee_name"])
+    tn = quote(note)
+    upi_uri = f"upi://pay?pa={pa}&pn={pn}&am={amount}&cu=INR&tn={tn}"
+    bhim_uri = f"bhim://upi/pay?pa={pa}&pn={pn}&am={amount}&cu=INR&tn={tn}"
+    return jsonify(
+        {
+            "bhim_upi_id": settings["bhim_upi_id"],
+            "upi_uri": upi_uri,
+            "bhim_uri": bhim_uri,
+        }
+    )
+
+
+if __name__ == "__main__":
+    init_db()
+    app.run(host="0.0.0.0", port=5000, debug=True)

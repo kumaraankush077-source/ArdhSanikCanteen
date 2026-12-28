@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ArdhSanik Canteen — Fresh Groceries & Daily Needs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/style.css" />
+  <!-- QRCode library for dynamic BHIM UPI QR generation -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
+</head>
+<body>
+  <!-- Top Info Strip -->
+  <div class="top-strip">
+    <div class="container top-strip-inner">
+      <div class="strip-left">
+        <span>🇮🇳 <strong>ArdhSanik Canteen</strong></span>
+        <span class="divider">|</span>
+        <span>Owner: <strong>Arbind Gupta</strong></span>
+        <span class="divider">|</span>
+        <span>Handled by: <strong>Ayush Kumar Gupta</strong></span>
+      </div>
+      <div class="strip-right">
+        <a href="tel:9006395087" class="helpline-link">📞 Helpline: <strong>9006395087</strong></a>
+        <span class="bhim-pill">Offline Store Pickup Active</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Header Notice Popup Bar -->
+  <div class="header-notice-popup" id="headerNoticeBar">
+    <div class="container header-notice-inner">
+      <span>
+        📢 <strong>Notice:</strong> Online payment is currently <strong>not active</strong>.
+        <strong>Home delivery is available after visiting the store.</strong>
+        You can book your order now without payment and receive it from our offline store!
+      </span>
+      <button type="button" class="notice-close-btn" onclick="document.getElementById('headerNoticeBar').classList.add('hidden')" title="Dismiss">✕</button>
+    </div>
+  </div>
+
+  <!-- Main Header -->
+  <header class="main-header">
+    <div class="container header-inner">
+      <a href="#" class="brand" onclick="resetFilters(); return false;">
+        <div class="brand-logo">🛒</div>
+        <div>
+          <h1 class="brand-name">ArdhSanik Canteen</h1>
+          <p class="brand-tagline">Trusted Grocery &amp; Daily Essentials</p>
+        </div>
+      </a>
+
+      <!-- Product Search Bar -->
+      <div class="search-box">
+        <span class="search-icon">🔍</span>
+        <input
+          type="text"
+          id="searchInput"
+          placeholder="Search atta, rice, dal, oil, dairy, snacks..."
+          autocomplete="off"
+        />
+        <button id="clearSearchBtn" class="clear-search hidden" title="Clear search">✕</button>
+      </div>
+
+      <div class="header-actions">
+        <button class="btn btn-outline-green" id="locationBtn">📍 Set Location</button>
+        <button class="btn btn-outline-green" id="trackOrderBtn">📦 Track Order</button>
+        <button class="btn btn-outline-orange" id="customerAuthBtn">📱 Login with Number</button>
+        <button class="btn btn-sm btn-danger hidden" id="customerLogoutBtn" title="Logout">Logout</button>
+        <button class="btn btn-orange cart-btn" id="openCartBtn">
+          🛍️ Cart <span class="cart-badge" id="cartCount">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hero Banner -->
+  <section class="hero-banner">
+    <div class="container hero-inner">
+      <div class="hero-text">
+        <span class="hero-badge">Fresh Stock • Honest Rates • BHIM UPI Exclusive</span>
+        <h2>Daily Groceries Delivered with Trust from <span class="highlight-orange">ArdhSanik Canteen</span></h2>
+        <p>
+          Managed by <strong>Arbind Gupta</strong> &amp; <strong>Ayush Kumar Gupta</strong>.
+          Order online anytime and pay securely via <strong>BHIM UPI</strong>.
+          Need help? Call <a href="tel:9006395087"><strong>9006395087</strong></a>.
+        </p>
+      </div>
+      <div class="hero-stats">
+        <div class="stat-card">
+          <span class="stat-num" id="statTotalProducts">--</span>
+          <span class="stat-label">Grocery Items</span>
+        </div>
+        <div class="stat-card green-border">
+          <span class="stat-num" id="statInStock">--</span>
+          <span class="stat-label">In Stock Now</span>
+        </div>
+        <div class="stat-card orange-border">
+          <span class="stat-num">BHIM</span>
+          <span class="stat-label">UPI Only Pay</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Filters & Category Bar -->
+  <main class="container main-content">
+    <div class="controls-bar">
+      <div class="category-pills" id="categoryPills">
+        <button class="pill active" data-category="all">All Items</button>
+      </div>
+      <div class="filter-group">
+        <select id="stockFilter" class="select-input" aria-label="Filter by availability">
+          <option value="all">All Availability</option>
+          <option value="in_stock">In Stock Only</option>
+          <option value="out_of_stock">Out of Stock / Upcoming</option>
+        </select>
+        <select id="sortSelect" class="select-input" aria-label="Sort products">
+          <option value="name">Sort: A to Z</option>
+          <option value="price_asc">Price: Low to High</option>
+          <option value="price_desc">Price: High to Low</option>
+          <option value="newest">Newest Added</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Search Result Info -->
+    <div id="resultsInfo" class="results-info"></div>
+
+    <!-- Product Grid -->
+    <div id="productGrid" class="product-grid"></div>
+
+    <!-- Empty State -->
+    <div id="emptyState" class="empty-state hidden">
+      <div class="empty-icon">🔎</div>
+      <h3>No grocery products found</h3>
+      <p>Try a different keyword or clear your filters.</p>
+      <button class="btn btn-green" onclick="resetFilters()">Show All Products</button>
+    </div>
+  </main>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <h3>ArdhSanik Canteen</h3>
+        <p>Owner: <strong>Arbind Gupta</strong> • Business Handler: <strong>Ayush Kumar Gupta</strong></p>
+        <p>Customer Helpline: <a href="tel:9006395087"><strong>9006395087</strong></a></p>
+      </div>
+      <div class="footer-right">
+        <span class="bhim-footer-badge">✅ Payments Accepted: <strong>BHIM UPI Only</strong></span>
+        <p class="copyright">© 2026 ArdhSanik Canteen. All rights reserved.</p>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Cart Drawer -->
+  <div class="drawer-backdrop hidden" id="cartBackdrop"></div>
+  <aside class="cart-drawer hidden" id="cartDrawer" aria-label="Shopping Cart">
+    <div class="drawer-header">
+      <h3>🛍️ Your Basket</h3>
+      <button class="icon-close" id="closeCartBtn">✕</button>
+    </div>
+    <div class="drawer-body" id="cartItemsContainer"></div>
+    <div class="drawer-footer">
+      <div class="cart-summary-row">
+        <span>Total Payable</span>
+        <strong class="cart-total" id="cartTotal">₹0.00</strong>
+      </div>
+      <p class="bhim-note">🏪 Book without payment &amp; receive from offline store (home delivery after store visit)</p>
+      <button class="btn btn-orange btn-full" id="proceedCheckoutBtn" disabled>
+        Proceed to Book / Order →
+      </button>
+    </div>
+  </aside>
+
+  <!-- Checkout / Book Order Modal -->
+  <div class="modal-backdrop hidden" id="checkoutModal">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>🛍️ Complete Your Order — Offline Store Booking / BHIM UPI</h3>
+        <button class="icon-close" onclick="closeModal('checkoutModal')">✕</button>
+      </div>
+      <div class="modal-body checkout-grid">
+        <!-- Customer & Delivery Details -->
+        <div class="checkout-section">
+          <h4>1. Customer &amp; Pickup Details</h4>
+          <div class="form-group">
+            <label for="custName">Full Name *</label>
+            <input type="text" id="custName" placeholder="Enter your full name" required />
+          </div>
+          <div class="form-group">
+            <label for="custPhone">Mobile Number *</label>
+            <input type="tel" id="custPhone" placeholder="10-digit mobile number" required />
+          </div>
+          <div class="form-group">
+            <label for="custAddress">Address / Pickup Note (Optional for Store Pickup)</label>
+            <textarea id="custAddress" rows="2" placeholder="House/Quarter No. or 'Will collect from store'"></textarea>
+          </div>
+          <div class="form-group location-box">
+            <label>📍 Delivery Location</label>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline-green btn-sm" id="checkoutDetectLocBtn">📍 Use Current Location</button>
+              <small id="checkoutLocationText" style="color:var(--text-muted);">No GPS location selected</small>
+            </div>
+          </div>
+          <div class="order-mini-summary" id="checkoutSummary"></div>
+        </div>
+
+        <!-- Order Mode Selection -->
+        <div class="checkout-section bhim-box">
+          <div class="bhim-header-badge">
+            <span>🏪 BOOK WITHOUT PAYMENT</span>
+          </div>
+          <h4>2. Choose Order Method</h4>
+
+          <div class="pay-mode-tabs">
+            <button type="button" class="mode-btn active" id="modeOfflineBtn" onclick="setOrderMode('offline')">
+              🏪 Book Without Payment (Offline Store)
+            </button>
+            <button type="button" class="mode-btn" id="modeBhimBtn" onclick="setOrderMode('bhim')">
+              🇮🇳 BHIM UPI (Not Active)
+            </button>
+          </div>
+
+          <!-- Offline Store Pickup Box (Default) -->
+          <div id="offlinePickupBox" class="offline-pickup-box">
+            <p class="offline-info-text">
+              ✅ <strong>No Online Payment Needed!</strong><br/>
+              Book your products now and receive them directly from <strong>ArdhSanik Canteen</strong> offline store.
+              Home delivery is available after visiting the store.
+            </p>
+            <p class="qr-amount" style="margin: 12px 0;">Booking Total: <strong id="offlinePayAmount">₹0.00</strong></p>
+            <button class="btn btn-green btn-full" id="confirmOfflineOrderBtn">
+              ✅ Book Order Without Payment (Store Pickup)
+            </button>
+          </div>
+
+          <!-- BHIM UPI Box (Secondary / Inactive Notice) -->
+          <div id="bhimPayBox" class="hidden">
+            <p class="bhim-subtext" style="color: var(--danger); font-weight: 600;">
+              ⚠️ Online payment is currently not active. Please use "Book Without Payment" above unless instructed by the owner.
+            </p>
+
+            <div class="qr-wrapper">
+              <div id="bhimQrCode"></div>
+              <p class="qr-amount">Amount: <strong id="bhimPayAmount">₹0.00</strong></p>
+              <div class="upi-id-row">
+                <span>UPI ID: <strong id="displayUpiId">9006395087@upi</strong></span>
+                <button type="button" class="btn-copy" onclick="copyUpiId()">Copy</button>
+              </div>
+            </div>
+
+            <a id="bhimDeepLink" href="#" class="btn btn-green btn-full bhim-launch-btn">
+              📲 Open BHIM UPI App &amp; Pay
+            </a>
+
+            <div class="form-group utr-group">
+              <label for="upiUtr">3. Enter BHIM UPI Transaction / UTR Ref No. *</label>
+              <input type="text" id="upiUtr" placeholder="e.g. 436112345678" />
+              <small>After paying in BHIM UPI, enter the 12-digit UTR / Ref ID to confirm your order.</small>
+            </div>
+
+            <button class="btn btn-orange btn-full" id="confirmOrderBtn">
+              ✅ Confirm Order &amp; Verify BHIM Payment
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Order Success Receipt Modal -->
+  <div class="modal-backdrop hidden" id="receiptModal">
+    <div class="modal-card">
+      <div class="modal-header green-header">
+        <h3>✅ Order Confirmed!</h3>
+        <button class="icon-close" onclick="closeModal('receiptModal')">✕</button>
+      </div>
+      <div class="modal-body" id="receiptBody"></div>
+    </div>
+  </div>
+
+  <!-- Track Order Modal -->
+  <div class="modal-backdrop hidden" id="trackModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>📦 Track Your Order</h3>
+        <button class="icon-close" onclick="closeModal('trackModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="track-search-row">
+          <input type="text" id="trackQuery" placeholder="Enter Order ID (e.g. ASC-1001) or Phone Number" />
+          <button class="btn btn-green" id="searchOrderBtn">Search</button>
+        </div>
+        <div id="trackResults" class="track-results"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Customer Mobile Number Login Modal -->
+  <div class="modal-backdrop hidden" id="customerLoginModal">
+    <div class="modal-card modal-sm">
+      <div class="modal-header green-header">
+        <h3>📱 Login with Mobile Number</h3>
+        <button class="icon-close" onclick="closeModal('customerLoginModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:0.86rem; color:var(--text-muted); margin-bottom:12px;">
+          Please login with your 10-digit mobile number before ordering groceries from <strong>ArdhSanik Canteen</strong>.
+        </p>
+        <form id="customerLoginForm">
+          <div class="form-group">
+            <label for="loginPhone">Mobile Number *</label>
+            <input type="tel" id="loginPhone" maxlength="10" placeholder="Enter 10-digit mobile number" required />
+          </div>
+          <div class="form-group">
+            <label for="loginName">Your Name (Optional)</label>
+            <input type="text" id="loginName" placeholder="Enter your full name" />
+          </div>
+          <button type="submit" class="btn btn-orange btn-full">Continue to Order →</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Customer Location Modal -->
+  <div class="modal-backdrop hidden" id="locationModal">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3>📍 Set Delivery Location</h3>
+        <button class="icon-close" onclick="closeModal('locationModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:12px;">
+          Share your live GPS location or enter your delivery landmark so ArdhSanik Canteen delivers accurately.
+        </p>
+        <button type="button" class="btn btn-green btn-full" id="modalDetectLocBtn" style="margin-bottom:12px;">
+          📍 Detect My Current GPS Location
+        </button>
+        <div class="form-group">
+          <label for="locLabelInput">Area / Landmark</label>
+          <input type="text" id="locLabelInput" placeholder="e.g. Sector 4, Near Canteen Gate" />
+        </div>
+        <p id="modalLocCoords" style="font-size:0.8rem; color:var(--green-dark); margin-bottom:12px;"></p>
+        <button type="button" class="btn btn-orange btn-full" id="saveLocationBtn">Save Delivery Location</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
