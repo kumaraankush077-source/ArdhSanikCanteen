@@ -1035,6 +1035,12 @@ try:
     init_db()
 except Exception as exc:
     INIT_DB_ERROR = str(exc)
+    if USE_POSTGRES:
+        USE_POSTGRES = False
+        try:
+            init_db()
+        except Exception as exc2:
+            INIT_DB_ERROR += f" | SQLite fallback error: {exc2}"
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000, debug=True)
