@@ -208,20 +208,48 @@ async function fetchStoreInfo() {
 }
 
 async function fetchProducts() {
-  const params = new URLSearchParams({
-    q: state.searchQuery,
-    category: state.selectedCategory,
-    stock: state.stockFilter,
-    sort: state.sortBy,
-    _t: Date.now(),
-  });
-  const res = await fetch(`/api/products?${params.toString()}`, { cache: "no-store" });
-  const data = await res.json();
-  state.products = data.products || [];
-  state.categories = data.categories || [];
-  renderCategories();
-  renderProducts();
-  updateStats();
+  try {
+    const params = new URLSearchParams({
+      q: state.searchQuery,
+      category: state.selectedCategory,
+      stock: state.stockFilter,
+      sort: state.sortBy,
+      _t: Date.now(),
+    });
+    const res = await fetch(`/api/products?${params.toString()}`, { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    const nextProducts = data.products || [];
+    const nextCategories = data.categories || [];
+
+    const prevSig = JSON.stringify(state.products);
+    const nextSig = JSON.stringify(nextProducts);
+    if (prevSig === nextSig) return;
+
+    state.products = nextProducts;
+    state.categories = nextCategories;
+
+    // Sync any updated product rates/availability into active cart
+    let cartChanged = false;
+    state.cart = state.cart.map((item) => {
+      const live = nextProducts.find((p) => p.id === item.product_id);
+      if (live && live.rate !== item.rate) {
+        cartChanged = true;
+        return { ...item, rate: live.rate };
+      }
+      return item;
+    });
+    if (cartChanged) {
+      localStorage.setItem("ardhsanik_cart", JSON.stringify(state.cart));
+      renderCart();
+    }
+
+    renderCategories();
+    renderProducts();
+    updateStats();
+  } catch (err) {
+    console.error("Product update error:", err);
+  }
 }
 
 function updateStats() {
@@ -739,4 +767,9 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) fetchProducts();
   });
+
+  // Automatic live product updates every 5 seconds without refreshing the page
+  setInterval(() => {
+    if (!document.hidden) fetchProducts();
+  }, 5000);
 });

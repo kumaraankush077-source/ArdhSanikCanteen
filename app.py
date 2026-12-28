@@ -12,6 +12,12 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 from werkzeug.utils import secure_filename
 from seed_data import KAGGLE_GROCERY_SEED
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 BUNDLED_DB_PATH = os.path.join(BASE_DIR, "canteen.db")
 IS_VERCEL = bool(os.environ.get("VERCEL")) or not os.access(BASE_DIR, os.W_OK)
