@@ -22,6 +22,7 @@ BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 BUNDLED_DB_PATH = os.path.join(BASE_DIR, "canteen.db")
 IS_VERCEL = bool(os.environ.get("VERCEL")) or not os.access(BASE_DIR, os.W_OK)
 DATABASE_URL = ""
+MATCHED_DB_ENV_KEY = ""
 for _env_key in (
     "DATABASE_URL",
     "POSTGRES_URL",
@@ -34,7 +35,17 @@ for _env_key in (
     _val = (os.environ.get(_env_key) or "").strip()
     if _val:
         DATABASE_URL = _val
+        MATCHED_DB_ENV_KEY = _env_key
         break
+
+if not DATABASE_URL:
+    for _k, _v in os.environ.items():
+        _v_str = (_v or "").strip()
+        if _v_str.startswith(("postgres://", "postgresql://")):
+            DATABASE_URL = _v_str
+            MATCHED_DB_ENV_KEY = _k
+            break
+
 if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://"):]
 USE_POSTGRES = bool(DATABASE_URL)
@@ -456,6 +467,7 @@ def db_status():
             "engine": "postgresql" if USE_POSTGRES else "sqlite",
             "is_vercel": IS_VERCEL,
             "persistent": bool(USE_POSTGRES or not IS_VERCEL),
+            "matched_env_key": MATCHED_DB_ENV_KEY or None,
         }
     )
 
