@@ -693,10 +693,15 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  // Auto-refresh orders every 5s when owner is logged in so new customer orders trigger instant notifications
+  $("refreshOrdersBtn").addEventListener("click", async () => {
+    await loadOrders();
+    showToast("Orders refreshed!");
+  });
+
+  // Auto-refresh orders every 30s when owner is logged in (keeps DB quota low)
   setInterval(() => {
     if (!document.hidden && !$("ownerDashboardView").classList.contains("hidden")) {
       loadOrders();
     }
-  }, 5000);
+  }, 30000);
 });

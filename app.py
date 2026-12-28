@@ -569,6 +569,18 @@ def list_products():
     )
 
 
+@app.route("/api/products/version", methods=["GET"])
+def products_version():
+    conn = get_db()
+    row = conn.execute(
+        "SELECT COUNT(*) AS cnt, COALESCE(MAX(updated_at), '') AS last_upd FROM products"
+    ).fetchone()
+    conn.close()
+    cnt = row["cnt"] if isinstance(row, dict) or hasattr(row, "keys") else row[0]
+    last_upd = row["last_upd"] if isinstance(row, dict) or hasattr(row, "keys") else row[1]
+    return jsonify({"version": f"{cnt}:{last_upd}"})
+
+
 @app.route("/api/owner/status", methods=["GET"])
 def owner_status():
     return jsonify({"is_owner": bool(session.get("is_owner"))})

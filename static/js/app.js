@@ -874,13 +874,24 @@ document.addEventListener("DOMContentLoaded", () => {
   $("searchOrderBtn").addEventListener("click", searchOrders);
   refreshLastOrderInfo();
 
-  window.addEventListener("focus", fetchProducts);
+  window.addEventListener("focus", checkProductUpdates);
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) fetchProducts();
+    if (!document.hidden) checkProductUpdates();
   });
 
-  // Automatic live product updates every 5 seconds without refreshing the page
+  // Lightweight version check every 30s (saves database quota while keeping prices live)
   setInterval(() => {
-    if (!document.hidden) fetchProducts();
-  }, 5000);
+    if (!document.hidden) checkProductUpdates();
+  }, 30000);
 });
+
+async function checkProductUpdates() {
+  try {
+    const res = await fetch(`/api/products/version?_t=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (state.productsVersion && state.productsVersion === data.version) return;
+    state.productsVersion = data.version;
+    await fetchProducts();
+  } catch (_) {}
+}
