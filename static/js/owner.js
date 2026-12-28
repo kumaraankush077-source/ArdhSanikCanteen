@@ -437,7 +437,7 @@ function renderOrdersList() {
           <div class="form-group" style="margin:0;">
             <label>Order Status</label>
             <select id="ord-status-${o.id}" class="inline-input" style="width:100%;" onchange="saveOrderEdits(${o.id}, true)">
-              ${["Booked (Offline Store Pickup)", "Ready for Store Pickup", "Confirmed (BHIM UPI)", "Packed", "Out for Delivery", "Delivered", "Cancelled"]
+              ${["Confirmed (UPI)", "Confirmed (COD)", "Booked (Offline Store Pickup)", "Ready for Store Pickup", "Confirmed (BHIM UPI)", "Packed", "Out for Delivery", "Delivered", "Cancelled"]
                 .map((st) => `<option value="${st}" ${o.status === st ? "selected" : ""}>${st}</option>`)
                 .join("")}
             </select>
@@ -635,4 +635,11 @@ document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
+
+  // Auto-refresh orders every 10s when owner is logged in so new customer orders appear live
+  setInterval(() => {
+    if (!document.hidden && !$("ownerDashboardView").classList.contains("hidden")) {
+      loadOrders();
+    }
+  }, 10000);
 });

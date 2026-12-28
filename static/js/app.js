@@ -469,8 +469,8 @@ async function openCheckout() {
     const total = getCartTotal().toFixed(2);
     $("offlinePayAmount").textContent = formatINR(total);
     $("bhimPayAmount").textContent = formatINR(total);
-    $("displayUpiId").textContent = state.storeInfo.bhim_upi_id;
-    setOrderMode("offline");
+    $("displayUpiId").textContent = state.storeInfo.bhim_upi_id || "Q012190686@ybl";
+    setOrderMode("bhim");
 
     $("checkoutSummary").innerHTML = `
       <strong>Order Summary (${state.cart.length} items)</strong><br/>
@@ -521,16 +521,16 @@ function copyUpiId() {
 async function confirmOfflineOrder() {
   const customer_name = $("custName").value.trim();
   const customer_phone = $("custPhone").value.trim();
-  const delivery_address = $("custAddress").value.trim() || "ArdhSanik Canteen — Offline Store Pickup";
+  const delivery_address = $("custAddress").value.trim();
 
-  if (!customer_name || !customer_phone) {
-    showToast("Please enter your full name and mobile number.");
+  if (!customer_name || !customer_phone || !delivery_address) {
+    showToast("Please enter your full name, mobile number, and delivery address.");
     return;
   }
 
   const btn = $("confirmOfflineOrderBtn");
   btn.disabled = true;
-  btn.textContent = "Booking Order...";
+  btn.textContent = "Placing COD Order...";
 
   try {
     const res = await fetch("/api/orders", {
@@ -543,14 +543,14 @@ async function confirmOfflineOrder() {
         delivery_lat: state.location.lat,
         delivery_lng: state.location.lng,
         location_label: state.location.label,
-        payment_method: "Store Pickup (Pay Offline)",
-        upi_utr: "OFFLINE-STORE-PICKUP",
+        payment_method: "Cash on Delivery (COD)",
+        upi_utr: "COD-PAY-ON-DELIVERY",
         items: state.cart,
       }),
     });
     const data = await res.json();
     if (!res.ok) {
-      showToast(data.error || "Could not book order.");
+      showToast(data.error || "Could not place COD order.");
       if (res.status === 401) openModal("customerLoginModal");
       return;
     }
@@ -561,27 +561,27 @@ async function confirmOfflineOrder() {
 
     $("receiptBody").innerHTML = `
       <div style="text-align:center; margin-bottom:14px;">
-        <div style="font-size:2.4rem;">🏪</div>
-        <h3 style="color:var(--green-dark);">Order Booked for Offline Store Pickup!</h3>
-        <p>Booking ID: <strong>${escapeHtml(data.order_code)}</strong></p>
+        <div style="font-size:2.4rem;">💵</div>
+        <h3 style="color:var(--green-dark);">Cash on Delivery (COD) Order Placed!</h3>
+        <p>Order ID: <strong>${escapeHtml(data.order_code)}</strong></p>
       </div>
       <div class="order-mini-summary">
-        <p><strong>Order Mode:</strong> Book Without Payment (Receive at Offline Store)</p>
+        <p><strong>Payment Mode:</strong> Cash on Delivery (COD)</p>
         <p><strong>Status:</strong> ${escapeHtml(data.status)}</p>
-        <p><strong>Total Amount (Pay at Store):</strong> ${formatINR(data.total_amount)}</p>
-        <p><strong>Pickup / Note:</strong> ${escapeHtml(data.delivery_address)}</p>
+        <p><strong>Payable on Delivery:</strong> ${formatINR(data.total_amount)}</p>
+        <p><strong>Delivery Address:</strong> ${escapeHtml(data.delivery_address)}</p>
         ${data.location_label ? `<p><strong>Location:</strong> 📍 ${escapeHtml(data.location_label)}</p>` : ""}
         <hr style="margin:8px 0; border:none; border-top:1px solid var(--border);" />
         ${data.items.map((i) => `${escapeHtml(i.name)} × ${i.qty} — ${formatINR(i.line_total)}`).join("<br/>")}
       </div>
       <p style="margin-top:12px; font-size:0.85rem; color:var(--text-muted); text-align:center;">
-        Show Booking ID <strong>${escapeHtml(data.order_code)}</strong> at ArdhSanik Canteen. Home delivery is available after visiting the store. Helpline: <strong>9006395087</strong>
+        Your order details have been sent to ArdhSanik Canteen. Helpline: <strong>9006395087</strong>
       </p>
     `;
     openModal("receiptModal");
   } finally {
     btn.disabled = false;
-    btn.textContent = "✅ Book Order Without Payment (Store Pickup)";
+    btn.textContent = "✅ Place Cash on Delivery (COD) Order";
   }
 }
 
@@ -615,7 +615,7 @@ async function confirmOrder() {
         delivery_lat: state.location.lat,
         delivery_lng: state.location.lng,
         location_label: state.location.label,
-        payment_method: "BHIM UPI",
+        payment_method: "UPI QR Code",
         upi_utr,
         items: state.cart,
       }),

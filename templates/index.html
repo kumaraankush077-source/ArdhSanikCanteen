@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ArdhSanik Canteen — Fresh Groceries & Daily Needs</title>
+  <link rel="icon" type="image/jpeg" href="/static/images/logo.jpg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -24,7 +25,7 @@
       </div>
       <div class="strip-right">
         <a href="tel:9006395087" class="helpline-link">📞 Helpline: <strong>9006395087</strong></a>
-        <span class="bhim-pill">Offline Store Pickup Active</span>
+        <span class="bhim-pill">UPI QR &amp; COD Available</span>
       </div>
     </div>
   </div>
@@ -33,9 +34,7 @@
   <div class="header-notice-popup" id="headerNoticeBar">
     <div class="container header-notice-inner">
       <span>
-        📢 <strong>Notice:</strong> Online payment is currently <strong>not active</strong>.
-        <strong>Home delivery is available after visiting the store.</strong>
-        You can book your order now without payment and receive it from our offline store!
+        📢 <strong>Order Now:</strong> Pay online via <strong>UPI QR Code (Q012190686@ybl)</strong> or choose <strong>Cash on Delivery (COD)</strong>!
       </span>
       <button type="button" class="notice-close-btn" onclick="document.getElementById('headerNoticeBar').classList.add('hidden')" title="Dismiss">✕</button>
     </div>
@@ -45,7 +44,7 @@
   <header class="main-header">
     <div class="container header-inner">
       <a href="#" class="brand" onclick="resetFilters(); return false;">
-        <div class="brand-logo">🛒</div>
+        <img src="/static/images/logo.jpg" alt="ArdhSanik Canteen Logo" class="brand-logo-img" />
         <div>
           <h1 class="brand-name">ArdhSanik Canteen</h1>
           <p class="brand-tagline">Trusted Grocery &amp; Daily Essentials</p>
@@ -169,24 +168,24 @@
         <span>Total Payable</span>
         <strong class="cart-total" id="cartTotal">₹0.00</strong>
       </div>
-      <p class="bhim-note">🏪 Book without payment &amp; receive from offline store (home delivery after store visit)</p>
+      <p class="bhim-note">💳 Pay via <strong>UPI QR Code</strong> or <strong>Cash on Delivery (COD)</strong></p>
       <button class="btn btn-orange btn-full" id="proceedCheckoutBtn" disabled>
-        Proceed to Book / Order →
+        Proceed to Checkout →
       </button>
     </div>
   </aside>
 
-  <!-- Checkout / Book Order Modal -->
+  <!-- Checkout / Order Modal -->
   <div class="modal-backdrop hidden" id="checkoutModal">
     <div class="modal-card modal-lg">
       <div class="modal-header">
-        <h3>🛍️ Complete Your Order — Offline Store Booking / BHIM UPI</h3>
+        <h3>🛍️ Complete Your Order — UPI QR Code or COD</h3>
         <button class="icon-close" onclick="closeModal('checkoutModal')">✕</button>
       </div>
       <div class="modal-body checkout-grid">
         <!-- Customer & Delivery Details -->
         <div class="checkout-section">
-          <h4>1. Customer &amp; Pickup Details</h4>
+          <h4>1. Delivery Details</h4>
           <div class="form-group">
             <label for="custName">Full Name *</label>
             <input type="text" id="custName" placeholder="Enter your full name" required />
@@ -196,8 +195,8 @@
             <input type="tel" id="custPhone" placeholder="10-digit mobile number" required />
           </div>
           <div class="form-group">
-            <label for="custAddress">Address / Pickup Note (Optional for Store Pickup)</label>
-            <textarea id="custAddress" rows="2" placeholder="House/Quarter No. or 'Will collect from store'"></textarea>
+            <label for="custAddress">Delivery Address *</label>
+            <textarea id="custAddress" rows="2" placeholder="House/Quarter No., Street, Landmark"></textarea>
           </div>
           <div class="form-group location-box">
             <label>📍 Delivery Location</label>
@@ -209,62 +208,63 @@
           <div class="order-mini-summary" id="checkoutSummary"></div>
         </div>
 
-        <!-- Order Mode Selection -->
+        <!-- Payment Mode Selection -->
         <div class="checkout-section bhim-box">
           <div class="bhim-header-badge">
-            <span>🏪 BOOK WITHOUT PAYMENT</span>
+            <span>🇮🇳 UPI QR CODE &amp; COD</span>
           </div>
-          <h4>2. Choose Order Method</h4>
+          <h4>2. Choose Payment Method</h4>
 
           <div class="pay-mode-tabs">
-            <button type="button" class="mode-btn active" id="modeOfflineBtn" onclick="setOrderMode('offline')">
-              🏪 Book Without Payment (Offline Store)
+            <button type="button" class="mode-btn active" id="modeBhimBtn" onclick="setOrderMode('bhim')">
+              📱 UPI QR Code
             </button>
-            <button type="button" class="mode-btn" id="modeBhimBtn" onclick="setOrderMode('bhim')">
-              🇮🇳 BHIM UPI (Not Active)
-            </button>
-          </div>
-
-          <!-- Offline Store Pickup Box (Default) -->
-          <div id="offlinePickupBox" class="offline-pickup-box">
-            <p class="offline-info-text">
-              ✅ <strong>No Online Payment Needed!</strong><br/>
-              Book your products now and receive them directly from <strong>ArdhSanik Canteen</strong> offline store.
-              Home delivery is available after visiting the store.
-            </p>
-            <p class="qr-amount" style="margin: 12px 0;">Booking Total: <strong id="offlinePayAmount">₹0.00</strong></p>
-            <button class="btn btn-green btn-full" id="confirmOfflineOrderBtn">
-              ✅ Book Order Without Payment (Store Pickup)
+            <button type="button" class="mode-btn" id="modeOfflineBtn" onclick="setOrderMode('offline')">
+              💵 Cash on Delivery (COD)
             </button>
           </div>
 
-          <!-- BHIM UPI Box (Secondary / Inactive Notice) -->
-          <div id="bhimPayBox" class="hidden">
-            <p class="bhim-subtext" style="color: var(--danger); font-weight: 600;">
-              ⚠️ Online payment is currently not active. Please use "Book Without Payment" above unless instructed by the owner.
+          <!-- UPI QR Code Payment Box (Default) -->
+          <div id="bhimPayBox">
+            <p class="bhim-subtext">
+              Scan the QR code below with any UPI app (PhonePe, BHIM, GPay, Paytm) or pay to <strong>Q012190686@ybl</strong>.
             </p>
 
             <div class="qr-wrapper">
-              <div id="bhimQrCode"></div>
-              <p class="qr-amount">Amount: <strong id="bhimPayAmount">₹0.00</strong></p>
+              <img src="/static/images/upi-qr.jpg" alt="BHUTPURVA ARDH SANIK CANTEEN UPI QR Code" class="upi-qr-photo" />
+              <div id="bhimQrCode" class="hidden"></div>
+              <p class="qr-amount">Amount to Pay: <strong id="bhimPayAmount">₹0.00</strong></p>
               <div class="upi-id-row">
-                <span>UPI ID: <strong id="displayUpiId">9006395087@upi</strong></span>
+                <span>UPI ID: <strong id="displayUpiId">Q012190686@ybl</strong></span>
                 <button type="button" class="btn-copy" onclick="copyUpiId()">Copy</button>
               </div>
             </div>
 
             <a id="bhimDeepLink" href="#" class="btn btn-green btn-full bhim-launch-btn">
-              📲 Open BHIM UPI App &amp; Pay
+              📲 Open UPI App &amp; Pay
             </a>
 
             <div class="form-group utr-group">
-              <label for="upiUtr">3. Enter BHIM UPI Transaction / UTR Ref No. *</label>
+              <label for="upiUtr">3. Enter UPI Transaction / UTR Ref No. *</label>
               <input type="text" id="upiUtr" placeholder="e.g. 436112345678" />
-              <small>After paying in BHIM UPI, enter the 12-digit UTR / Ref ID to confirm your order.</small>
+              <small>After paying via QR code, enter the UTR / Ref ID to submit your order.</small>
             </div>
 
             <button class="btn btn-orange btn-full" id="confirmOrderBtn">
-              ✅ Confirm Order &amp; Verify BHIM Payment
+              ✅ Submit Order &amp; UPI Payment Details
+            </button>
+          </div>
+
+          <!-- Cash on Delivery (COD) Box -->
+          <div id="offlinePickupBox" class="offline-pickup-box hidden">
+            <p class="offline-info-text">
+              💵 <strong>Cash on Delivery (COD)</strong><br/>
+              Pay cash when your groceries are delivered to your address or collected at <strong>ArdhSanik Canteen</strong>.
+              Your order details will be sent directly to the owner.
+            </p>
+            <p class="qr-amount" style="margin: 12px 0;">Payable on Delivery: <strong id="offlinePayAmount">₹0.00</strong></p>
+            <button class="btn btn-green btn-full" id="confirmOfflineOrderBtn">
+              ✅ Place Cash on Delivery (COD) Order
             </button>
           </div>
         </div>

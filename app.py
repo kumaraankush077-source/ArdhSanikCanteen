@@ -86,8 +86,8 @@ STORE_DEFAULTS = {
     "owner_name": "Arbind Gupta",
     "handler_name": "Ayush Kumar Gupta",
     "helpline": "9006395087",
-    "bhim_upi_id": "9006395087@upi",
-    "upi_payee_name": "ArdhSanik Canteen",
+    "bhim_upi_id": "Q012190686@ybl",
+    "upi_payee_name": "BHUTPURVA ARDH SANIK CANTEEN",
 }
 
 
@@ -294,6 +294,10 @@ def init_db():
             "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
             (key, val),
         )
+    # Upgrade legacy default UPI ID to Q012190686@ybl if unchanged
+    cur.execute(
+        "UPDATE settings SET value = 'Q012190686@ybl' WHERE key = 'bhim_upi_id' AND value = '9006395087@upi'"
+    )
 
     cur.execute("SELECT COUNT(*) FROM products")
     if cur.fetchone()[0] == 0:
@@ -808,24 +812,27 @@ def create_order():
     upi_utr = str(data.get("upi_utr", "")).strip()
     items = data.get("items") or []
 
-    if payment_method not in ("BHIM UPI", "Store Pickup (Pay Offline)"):
+    if payment_method not in ("BHIM UPI", "UPI QR Code", "Cash on Delivery (COD)", "Store Pickup (Pay Offline)"):
         return jsonify(
-            {"error": "Payment method must be Store Pickup (Pay Offline) or BHIM UPI."}
+            {"error": "Payment method must be UPI QR Code or Cash on Delivery (COD)."}
         ), 400
 
-    is_offline = payment_method == "Store Pickup (Pay Offline)"
-    if is_offline:
+    if payment_method == "Store Pickup (Pay Offline)":
         if not delivery_address:
             delivery_address = "ArdhSanik Canteen — Offline Store Pickup"
         if not upi_utr:
             upi_utr = "OFFLINE-STORE-PICKUP"
         order_status = "Booked (Offline Store Pickup)"
+    elif payment_method == "Cash on Delivery (COD)":
+        if not upi_utr:
+            upi_utr = "COD-PAY-ON-DELIVERY"
+        order_status = "Confirmed (COD)"
     else:
         if len(upi_utr) < 6:
             return jsonify(
-                {"error": "Please enter a valid BHIM UPI Transaction / UTR Reference ID (min 6 characters)."}
+                {"error": "Please enter a valid UPI Transaction / UTR Reference ID (min 6 characters)."}
             ), 400
-        order_status = "Confirmed (BHIM UPI)"
+        order_status = "Confirmed (UPI)"
 
     if not customer_name or not customer_phone or not delivery_address:
         return jsonify(
