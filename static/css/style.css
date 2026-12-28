@@ -1324,6 +1324,55 @@ body {
   box-shadow: var(--shadow-md);
 }
 
+.product-thumb,
+.upi-qr-photo,
+.brand-logo-img {
+  cursor: zoom-in;
+}
+
+.lightbox-backdrop {
+  z-index: 110;
+  background: rgba(15, 23, 42, 0.82);
+}
+
+.lightbox-card {
+  background: var(--white);
+  border-radius: 16px;
+  max-width: 92vw;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+.lightbox-header {
+  padding: 10px 16px;
+  background: var(--green-dark);
+  color: var(--white);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.lightbox-body {
+  padding: 12px;
+  background: var(--bg-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lightbox-body img {
+  max-width: 86vw;
+  max-height: 78vh;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 10px;
+}
+
 @media (max-width: 960px) {
   .admin-split-layout {
     grid-template-columns: 1fr;

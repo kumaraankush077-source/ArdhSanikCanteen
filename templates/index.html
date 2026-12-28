@@ -373,6 +373,19 @@
     </div>
   </div>
 
+  <!-- Full-Screen Image Lightbox Modal -->
+  <div class="modal-backdrop lightbox-backdrop hidden" id="imageLightboxModal" onclick="if (event.target === this) closeModal('imageLightboxModal')">
+    <div class="lightbox-card">
+      <div class="lightbox-header">
+        <strong id="lightboxTitle">Product Image</strong>
+        <button class="icon-close" onclick="closeModal('imageLightboxModal')" title="Close">✕</button>
+      </div>
+      <div class="lightbox-body">
+        <img id="lightboxImg" src="" alt="Full Size View" />
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden"></div>
 

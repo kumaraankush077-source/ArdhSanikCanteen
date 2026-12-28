@@ -893,6 +893,22 @@ document.addEventListener("DOMContentLoaded", () => {
   setInterval(() => {
     if (!document.hidden) checkProductUpdates();
   }, 30000);
+
+  // Open clicked product/QR/logo images in full-screen lightbox
+  document.addEventListener("click", (e) => {
+    const img = e.target.closest("img.product-thumb, img.upi-qr-photo, img.brand-logo-img");
+    if (!img || !img.src) return;
+    if (img.classList.contains("brand-logo-img")) {
+      e.preventDefault();
+    }
+    $("lightboxImg").src = img.src;
+    $("lightboxTitle").textContent = img.alt || "Image Preview";
+    openModal("imageLightboxModal");
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeModal("imageLightboxModal");
+  });
 });
 
 async function checkProductUpdates() {
