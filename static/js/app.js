@@ -684,9 +684,14 @@ async function refreshLastOrderInfo() {
     const res = await fetch(`/api/orders/history?_t=${Date.now()}`, { cache: "no-store" });
     if (res.ok) {
       const hist = await res.json();
+      const fixedId = hist.fixed_order_id || state.customer.fixed_order_id || "";
       if (hist.orders && hist.orders.length > 0) {
         const latest = hist.orders[0];
-        textEl.innerHTML = `✅ <strong>Latest Order ID: ${escapeHtml(latest.order_code)}</strong> (${escapeHtml(latest.status)}) • Total Bought on <strong>${escapeHtml(hist.phone)}</strong>: <strong>${hist.total_items_bought} items</strong> (${hist.total_orders} orders)`;
+        textEl.innerHTML = `✅ <strong>Fixed Order ID: ${escapeHtml(fixedId || latest.order_code)}</strong> (Latest: ${escapeHtml(latest.order_code)} • ${escapeHtml(latest.status)}) • Total Bought on <strong>${escapeHtml(hist.phone)}</strong>: <strong>${hist.total_items_bought} items</strong> (${hist.total_orders} orders)`;
+        banner.classList.remove("hidden");
+        return;
+      } else if (fixedId) {
+        textEl.innerHTML = `🆔 <strong>Your Fixed Order ID: ${escapeHtml(fixedId)}</strong> (Registered: ${escapeHtml(hist.phone)})`;
         banner.classList.remove("hidden");
         return;
       }
@@ -714,11 +719,11 @@ function openMyOrdersModal() {
 
       summaryEl.innerHTML = `
         <div class="history-stat">
-          <strong>${data.total_orders}</strong>
-          <span>Orders on ${escapeHtml(data.phone)}</span>
+          <strong>${escapeHtml(data.fixed_order_id || "--")}</strong>
+          <span>Fixed Order ID (${escapeHtml(data.phone)})</span>
         </div>
         <div class="history-stat">
-          <strong>${data.total_items_bought}</strong>
+          <strong>${data.total_items_bought} (${data.total_orders} orders)</strong>
           <span>Total Products Bought</span>
         </div>
         <div class="history-stat">

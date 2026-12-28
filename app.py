@@ -262,6 +262,7 @@ def init_db():
 
     if USE_POSTGRES:
         cur.execute("ALTER TABLE products ADD COLUMN IF NOT EXISTS discount_percent REAL NOT NULL DEFAULT 0")
+        cur.execute("ALTER TABLE customers ADD COLUMN IF NOT EXISTS fixed_order_id TEXT NOT NULL DEFAULT ''")
     else:
         # Safe column migrations for existing SQLite databases
         prod_cols = {r[1] for r in cur.execute("PRAGMA table_info(products)").fetchall()}
@@ -269,6 +270,10 @@ def init_db():
             cur.execute("ALTER TABLE products ADD COLUMN image_url TEXT NOT NULL DEFAULT ''")
         if "discount_percent" not in prod_cols:
             cur.execute("ALTER TABLE products ADD COLUMN discount_percent REAL NOT NULL DEFAULT 0")
+
+        cust_cols = {r[1] for r in cur.execute("PRAGMA table_info(customers)").fetchall()}
+        if "fixed_order_id" not in cust_cols:
+            cur.execute("ALTER TABLE customers ADD COLUMN fixed_order_id TEXT NOT NULL DEFAULT ''")
 
         ord_cols = {r[1] for r in cur.execute("PRAGMA table_info(orders)").fetchall()}
         if "owner_note" not in ord_cols:
@@ -394,6 +399,18 @@ def _normalize_phone(raw_phone):
     return digits
 
 
+def ensure_customer_fixed_order_id(conn, phone):
+    row = conn.execute("SELECT id, fixed_order_id FROM customers WHERE phone = ?", (phone,)).fetchone()
+    if not row:
+        return ""
+    fid = (row["fixed_order_id"] if "fixed_order_id" in row.keys() else "") or ""
+    if not fid:
+        fid = f"ASC-{1000 + int(row['id'])}"
+        conn.execute("UPDATE customers SET fixed_order_id = ? WHERE id = ?", (fid, row["id"]))
+        conn.commit()
+    return fid
+
+
 @app.route("/api/customer/status", methods=["GET"])
 def customer_status():
     phone = session.get("customer_phone")
@@ -401,10 +418,12 @@ def customer_status():
         return jsonify({"logged_in": False, "customer": None})
     conn = get_db()
     row = conn.execute("SELECT * FROM customers WHERE phone = ?", (phone,)).fetchone()
-    conn.close()
     if not row:
+        conn.close()
         session.pop("customer_phone", None)
         return jsonify({"logged_in": False, "customer": None})
+    fixed_id = ensure_customer_fixed_order_id(conn, phone)
+    conn.close()
     return jsonify(
         {
             "logged_in": True,
@@ -415,6 +434,7 @@ def customer_status():
                 "lat": row["lat"],
                 "lng": row["lng"],
                 "location_label": row["location_label"],
+                "fixed_order_id": fixed_id,
             },
         }
     )
@@ -448,6 +468,7 @@ def customer_login():
         )
         conn.commit()
 
+    fixed_id = ensure_customer_fixed_order_id(conn, phone)
     row = conn.execute("SELECT * FROM customers WHERE phone = ?", (phone,)).fetchone()
     conn.close()
     session["customer_phone"] = phone
@@ -461,6 +482,7 @@ def customer_login():
                 "lat": row["lat"],
                 "lng": row["lng"],
                 "location_label": row["location_label"],
+                "fixed_order_id": fixed_id,
             },
         }
     )
@@ -910,9 +932,19 @@ def create_order():
     total_amount = round(total_amount, 2)
     now = datetime.now().isoformat(timespec="seconds")
 
-    cur = conn.execute("SELECT COALESCE(MAX(id), 0) + 1001 FROM orders")
-    next_num = cur.fetchone()[0]
-    order_code = f"ASC-{next_num}"
+    fixed_id = ensure_customer_fixed_order_id(conn, logged_phone)
+    cnt_row = conn.execute(
+        "SELECT COUNT(*) FROM orders WHERE customer_phone = ?", (logged_phone,)
+    ).fetchone()
+    existing_cnt = int(cnt_row[0]) if cnt_row else 0
+    if not fixed_id:
+        cur = conn.execute("SELECT COALESCE(MAX(id), 0) + 1001 FROM orders")
+        fixed_id = f"ASC-{cur.fetchone()[0]}"
+    order_code = fixed_id if existing_cnt == 0 else f"{fixed_id}-{existing_cnt + 1}"
+    # Ensure uniqueness if an earlier order with same suffix was deleted
+    while conn.execute("SELECT 1 FROM orders WHERE order_code = ?", (order_code,)).fetchone():
+        existing_cnt += 1
+        order_code = f"{fixed_id}-{existing_cnt + 1}"
 
     conn.execute(
         """
@@ -952,6 +984,7 @@ def create_order():
         jsonify(
             {
                 "order_code": order_code,
+                "fixed_order_id": fixed_id,
                 "customer_name": customer_name,
                 "customer_phone": customer_phone,
                 "delivery_address": delivery_address,
@@ -984,10 +1017,10 @@ def track_orders():
     rows = conn.execute(
         """
         SELECT * FROM orders
-        WHERE customer_phone = ? AND (order_code = ? OR customer_phone = ?)
+        WHERE customer_phone = ? AND (order_code = ? OR order_code LIKE ? OR customer_phone = ?)
         ORDER BY id DESC
         """,
-        (logged_phone, q.upper(), _normalize_phone(q) or q),
+        (logged_phone, q.upper(), f"{q.upper()}-%", _normalize_phone(q) or q),
     ).fetchall()
     conn.close()
     orders = []
@@ -1021,6 +1054,7 @@ def customer_order_history():
         return jsonify({"error": "Please login with your mobile number to view order history."}), 401
 
     conn = get_db()
+    fixed_id = ensure_customer_fixed_order_id(conn, phone)
     rows = conn.execute(
         "SELECT * FROM orders WHERE customer_phone = ? ORDER BY id DESC",
         (phone,),
@@ -1056,6 +1090,7 @@ def customer_order_history():
     return jsonify(
         {
             "phone": phone,
+            "fixed_order_id": fixed_id,
             "total_orders": len(orders),
             "total_items_bought": total_items_bought,
             "total_spent": round(total_spent, 2),
