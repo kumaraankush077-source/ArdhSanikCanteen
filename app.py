@@ -27,6 +27,12 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("CANTEEN_SECRET_KEY", "ardhsanik-canteen-secret-2026")
+app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024
+
+
+@app.errorhandler(413)
+def handle_file_too_large(_err):
+    return jsonify({"error": "Image file is too large (max 4 MB)."}), 413
 
 OWNER_PASSCODE = os.environ.get("OWNER_PASSCODE", "1234")
 

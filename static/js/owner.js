@@ -75,14 +75,70 @@ async function loadOrders() {
   renderTransactionsTable();
 }
 
+function compressImageFile(file, maxDim = 800, quality = 0.8) {
+  return new Promise((resolve) => {
+    if (!file.type || !file.type.startsWith("image/") || file.size <= 350 * 1024) {
+      resolve(file);
+      return;
+    }
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        if (width >= height) {
+          height = Math.round((height * maxDim) / width);
+          width = maxDim;
+        } else {
+          width = Math.round((width * maxDim) / height);
+          height = maxDim;
+        }
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            resolve(file);
+            return;
+          }
+          const baseName = (file.name || "product").replace(/\.[^.]+$/, "");
+          resolve(new File([blob], `${baseName}.jpg`, { type: "image/jpeg" }));
+        },
+        "image/jpeg",
+        quality
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(file);
+    };
+    img.src = url;
+  });
+}
+
 async function uploadPhotoFile(file) {
+  const compressed = await compressImageFile(file);
   const formData = new FormData();
-  formData.append("photo", file);
+  formData.append("photo", compressed);
   const res = await fetch("/api/owner/upload-photo", {
     method: "POST",
     body: formData,
   });
-  const data = await res.json();
+  const rawText = await res.text();
+  let data = {};
+  try {
+    data = JSON.parse(rawText);
+  } catch (_) {
+    if (res.status === 413 || rawText.includes("Request Entity Too Large")) {
+      throw new Error("Photo is too large (max 4 MB). Please pick a smaller image.");
+    }
+    throw new Error(rawText || "Photo upload failed");
+  }
   if (!res.ok) throw new Error(data.error || "Photo upload failed");
   return data.image_url;
 }
