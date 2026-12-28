@@ -1,18 +1,27 @@
 import json
 import os
+import shutil
 import sqlite3
 import uuid
 from datetime import datetime
 from functools import wraps
 from urllib.parse import quote
 
-from flask import Flask, jsonify, render_template, request, session
+from flask import Flask, jsonify, render_template, request, send_from_directory, session
 from werkzeug.utils import secure_filename
 from seed_data import KAGGLE_GROCERY_SEED
 
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
-DB_PATH = os.path.join(BASE_DIR, "canteen.db")
-UPLOAD_DIR = os.path.join(BASE_DIR, "static", "uploads")
+BUNDLED_DB_PATH = os.path.join(BASE_DIR, "canteen.db")
+IS_VERCEL = bool(os.environ.get("VERCEL")) or not os.access(BASE_DIR, os.W_OK)
+
+if IS_VERCEL:
+    DB_PATH = "/tmp/canteen.db"
+    UPLOAD_DIR = "/tmp/uploads"
+else:
+    DB_PATH = BUNDLED_DB_PATH
+    UPLOAD_DIR = os.path.join(BASE_DIR, "static", "uploads")
+
 ALLOWED_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
@@ -38,6 +47,9 @@ def get_db():
 
 
 def init_db():
+    if IS_VERCEL and not os.path.exists(DB_PATH) and os.path.exists(BUNDLED_DB_PATH):
+        shutil.copy2(BUNDLED_DB_PATH, DB_PATH)
+
     conn = get_db()
     cur = conn.cursor()
 
@@ -201,6 +213,11 @@ def index():
 @app.route("/owner")
 def owner_dashboard_page():
     return render_template("owner.html")
+
+
+@app.route("/uploads/<path:filename>")
+def uploaded_file(filename):
+    return send_from_directory(UPLOAD_DIR, filename)
 
 
 def _normalize_phone(raw_phone):
@@ -427,7 +444,7 @@ def upload_product_photo():
     safe_name = secure_filename(os.path.splitext(file.filename)[0])[:40] or "product"
     filename = f"{safe_name}_{uuid.uuid4().hex[:8]}{ext}"
     file.save(os.path.join(UPLOAD_DIR, filename))
-    return jsonify({"image_url": f"/static/uploads/{filename}"}), 201
+    return jsonify({"image_url": f"/uploads/{filename}"}), 201
 
 
 @app.route("/api/products", methods=["POST"])
@@ -861,6 +878,8 @@ def bhim_upi_link():
     )
 
 
+# Initialize DB on module import so serverless platforms (e.g. Vercel) work on cold starts
+init_db()
+
 if __name__ == "__main__":
-    init_db()
     app.run(host="0.0.0.0", port=5000, debug=True)
