@@ -1182,6 +1182,29 @@ def clear_all_orders():
     return jsonify({"ok": True, "deleted_count": deleted_count})
 
 
+@app.route("/api/owner/customers/<phone>", methods=["DELETE"])
+@owner_required
+def delete_customer_details(phone):
+    norm_phone = _normalize_phone(phone) or str(phone).strip()
+    conn = get_db()
+    cur = conn.execute("DELETE FROM customers WHERE phone = ?", (norm_phone,))
+    conn.commit()
+    deleted_count = cur.rowcount
+    conn.close()
+    return jsonify({"ok": True, "deleted_count": deleted_count, "phone": norm_phone})
+
+
+@app.route("/api/owner/customers/clear-all", methods=["DELETE"])
+@owner_required
+def clear_all_customers():
+    conn = get_db()
+    cur = conn.execute("DELETE FROM customers")
+    conn.commit()
+    deleted_count = cur.rowcount
+    conn.close()
+    return jsonify({"ok": True, "deleted_count": deleted_count})
+
+
 @app.route("/api/bhim-upi-link", methods=["GET"])
 def bhim_upi_link():
     amount = request.args.get("amount", "0")

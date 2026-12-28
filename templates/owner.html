@@ -195,6 +195,7 @@
             <button type="button" class="btn btn-outline-green" id="refreshOrdersBtn">🔄 Refresh Orders</button>
             <button type="button" class="btn btn-outline-orange" onclick="clearCompletedOrders()">🧹 Clear Delivered/Cancelled</button>
             <button type="button" class="btn btn-danger" onclick="clearAllOrders()">🗑️ Clear All Orders</button>
+            <button type="button" class="btn btn-danger" onclick="clearAllCustomers()">🧹 Delete All Customer Data</button>
           </div>
           <div id="ownerOrdersList" class="owner-orders-list"></div>
         </div>
@@ -206,6 +207,7 @@
             <div class="tx-summary-pill" id="txSummaryPill">Total: ₹0.00 (0 txns)</div>
             <button type="button" class="btn btn-outline-orange" onclick="clearCompletedOrders()">🧹 Clear Delivered/Cancelled</button>
             <button type="button" class="btn btn-danger" onclick="clearAllOrders()">🗑️ Clear All Transactions</button>
+            <button type="button" class="btn btn-danger" onclick="clearAllCustomers()">🧹 Delete All Customer Data</button>
           </div>
           <div class="admin-table-wrap">
             <table class="admin-table">

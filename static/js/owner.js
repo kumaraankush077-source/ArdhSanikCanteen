@@ -512,8 +512,9 @@ function renderOrdersList() {
         </div>
         <div style="margin-top:10px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
           <small id="ord-saved-${o.id}" style="color:var(--green-dark); font-size:0.78rem;"></small>
-          <div style="display:flex; gap:8px;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button class="btn btn-green btn-sm" onclick="saveOrderEdits(${o.id}, false)">💾 Save Order Changes</button>
+            <button class="btn btn-outline-orange btn-sm" onclick="deleteCustomerDetails('${escapeHtml(o.customer_phone)}')">🧹 Delete Customer Data</button>
             <button class="btn btn-danger btn-sm" onclick="deleteOwnerOrder(${o.id}, '${escapeHtml(o.order_code)}')">🗑️ Delete Order</button>
           </div>
         </div>
@@ -607,12 +608,35 @@ function renderTransactionsTable() {
         <td><strong style="color:var(--green-dark);">${formatINR(o.total_amount)}</strong></td>
         <td><span class="stock-badge in">${escapeHtml(o.status)}</span></td>
         <td>
-          <button class="btn btn-danger btn-sm" onclick="deleteOwnerOrder(${o.id}, '${escapeHtml(o.order_code)}')">🗑️ Delete</button>
+          <div style="display:flex; flex-direction:column; gap:4px;">
+            <button class="btn btn-danger btn-sm" onclick="deleteOwnerOrder(${o.id}, '${escapeHtml(o.order_code)}')">🗑️ Delete Order</button>
+            <button class="btn btn-outline-orange btn-sm" onclick="deleteCustomerDetails('${escapeHtml(o.customer_phone)}')">🧹 Delete Customer</button>
+          </div>
         </td>
       </tr>
     `
     )
     .join("");
+}
+
+async function deleteCustomerDetails(phone) {
+  if (!confirm(`Delete saved customer profile & location data for ${phone} from database?`)) return;
+  const res = await fetch(`/api/owner/customers/${encodeURIComponent(phone)}`, { method: "DELETE" });
+  const data = await res.json();
+  if (!res.ok) {
+    showToast(data.error || "Could not delete customer data");
+    return;
+  }
+  showToast(`Deleted customer details for ${phone} (${data.deleted_count} record)`);
+}
+
+async function clearAllCustomers() {
+  if (!confirm("⚠️ Delete ALL saved customer details (names, phones, addresses, locations) from database to free storage?")) return;
+  const res = await fetch("/api/owner/customers/clear-all", { method: "DELETE" });
+  const data = await res.json();
+  if (res.ok) {
+    showToast(`Cleared ${data.deleted_count} customer record(s) from database`);
+  }
 }
 
 async function deleteOwnerOrder(orderId, orderCode) {
