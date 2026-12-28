@@ -48,7 +48,25 @@ async function checkAuth() {
 async function showDashboard() {
   $("ownerLoginView").classList.add("hidden");
   $("ownerDashboardView").classList.remove("hidden");
-  await Promise.all([loadStoreInfo(), loadProducts(), loadOrders()]);
+  await Promise.all([loadDbStatus(), loadStoreInfo(), loadProducts(), loadOrders()]);
+}
+
+async function loadDbStatus() {
+  const badge = $("dbStatusBadge");
+  if (!badge) return;
+  try {
+    const res = await fetch("/api/db-status", { cache: "no-store" });
+    const data = await res.json();
+    if (data.persistent) {
+      badge.textContent = `🟢 ${data.engine.toUpperCase()} (Permanent)`;
+      badge.style.background = "var(--green-dark)";
+    } else {
+      badge.textContent = "🔴 Temporary /tmp SQLite (Add DATABASE_URL in Vercel)";
+      badge.style.background = "var(--danger)";
+    }
+  } catch (_) {
+    badge.textContent = "DB Status Unknown";
+  }
 }
 
 async function loadStoreInfo() {

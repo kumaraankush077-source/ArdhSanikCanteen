@@ -21,7 +21,20 @@ except ImportError:
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 BUNDLED_DB_PATH = os.path.join(BASE_DIR, "canteen.db")
 IS_VERCEL = bool(os.environ.get("VERCEL")) or not os.access(BASE_DIR, os.W_OK)
-DATABASE_URL = (os.environ.get("POSTGRES_URL") or os.environ.get("DATABASE_URL") or "").strip()
+DATABASE_URL = ""
+for _env_key in (
+    "DATABASE_URL",
+    "POSTGRES_URL",
+    "POSTGRES_PRISMA_URL",
+    "POSTGRES_URL_NON_POOLING",
+    "NEON_DATABASE_URL",
+    "STORAGE_DATABASE_URL",
+    "STORAGE_POSTGRES_URL",
+):
+    _val = (os.environ.get(_env_key) or "").strip()
+    if _val:
+        DATABASE_URL = _val
+        break
 if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://"):]
 USE_POSTGRES = bool(DATABASE_URL)
@@ -434,6 +447,17 @@ def store_info():
     settings = get_store_settings(conn)
     conn.close()
     return jsonify(settings)
+
+
+@app.route("/api/db-status", methods=["GET"])
+def db_status():
+    return jsonify(
+        {
+            "engine": "postgresql" if USE_POSTGRES else "sqlite",
+            "is_vercel": IS_VERCEL,
+            "persistent": bool(USE_POSTGRES or not IS_VERCEL),
+        }
+    )
 
 
 @app.route("/api/products", methods=["GET"])
