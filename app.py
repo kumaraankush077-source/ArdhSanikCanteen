@@ -79,7 +79,7 @@ def add_no_cache_headers(response):
         response.headers["Pragma"] = "no-cache"
     return response
 
-OWNER_PASSCODE = os.environ.get("OWNER_PASSCODE", "1234")
+OWNER_PASSCODE = os.environ.get("OWNER_PASSCODE", "Ayush2009")
 
 STORE_DEFAULTS = {
     "store_name": "ArdhSanik Canteen",
