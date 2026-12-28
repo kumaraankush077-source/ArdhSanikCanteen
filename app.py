@@ -149,7 +149,22 @@ class _PgConnWrapper:
             row = cur.fetchone()
             if row:
                 wrapped.lastrowid = row["id"]
+        self._last_cursor = wrapped
         return wrapped
+
+    def fetchone(self):
+        return self._last_cursor.fetchone()
+
+    def fetchall(self):
+        return self._last_cursor.fetchall()
+
+    @property
+    def rowcount(self):
+        return self._last_cursor.rowcount
+
+    @property
+    def lastrowid(self):
+        return self._last_cursor.lastrowid
 
     def cursor(self):
         return self
