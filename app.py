@@ -26,6 +26,8 @@ MATCHED_DB_ENV_KEY = ""
 for _env_key in (
     "DATABASE_URL",
     "POSTGRES_URL",
+    "ARDH_DATABASE_URL",
+    "ARDH_POSTGRES_URL",
     "POSTGRES_PRISMA_URL",
     "POSTGRES_URL_NON_POOLING",
     "NEON_DATABASE_URL",
@@ -33,7 +35,7 @@ for _env_key in (
     "STORAGE_POSTGRES_URL",
 ):
     _val = (os.environ.get(_env_key) or "").strip()
-    if _val:
+    if _val.startswith(("postgres://", "postgresql://")):
         DATABASE_URL = _val
         MATCHED_DB_ENV_KEY = _env_key
         break
