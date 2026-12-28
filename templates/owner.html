@@ -64,10 +64,19 @@
     </header>
 
     <div class="container" style="padding-top: 20px; padding-bottom: 48px;">
+      <!-- Live New Order Notification Banner -->
+      <div id="newOrderAlert" class="new-order-alert hidden">
+        <div id="newOrderAlertText">🔔 New order received!</div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <button type="button" class="btn btn-sm btn-green" id="viewNewOrderBtn">View Order</button>
+          <button type="button" class="notice-close-btn" onclick="dismissNewOrderAlert()">✕</button>
+        </div>
+      </div>
+
       <div class="owner-tabs" style="border-radius: 12px 12px 0 0; border: 1px solid var(--border);">
         <button class="tab-btn active" data-tab="manageProducts">📋 Manage Products &amp; Rates</button>
         <button class="tab-btn" data-tab="addProduct">➕ Add New Product</button>
-        <button class="tab-btn" data-tab="ownerOrders">📦 Orders &amp; Edit Order</button>
+        <button class="tab-btn" data-tab="ownerOrders">📦 Orders &amp; Edit Order <span id="ordersBadge" class="cart-badge hidden" style="background:var(--orange); color:#fff;">0</span></button>
         <button class="tab-btn" data-tab="transactions">💳 Payment Transactions (UTR)</button>
         <button class="tab-btn" data-tab="ownerSettings">⚙️ BHIM UPI Settings</button>
       </div>

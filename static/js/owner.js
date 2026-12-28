@@ -2,6 +2,8 @@ const ownerState = {
   products: [],
   orders: [],
   storeInfo: {},
+  knownOrderIds: null,
+  unreadOrders: 0,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -84,11 +86,56 @@ async function loadProducts() {
   renderProductsTable();
 }
 
+function playOrderChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    [587.33, 880].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.15, ctx.currentTime + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.14 + 0.25);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + idx * 0.14);
+      osc.stop(ctx.currentTime + idx * 0.14 + 0.26);
+    });
+  } catch (_) {}
+}
+
+function dismissNewOrderAlert() {
+  $("newOrderAlert").classList.add("hidden");
+  ownerState.unreadOrders = 0;
+  $("ordersBadge").classList.add("hidden");
+}
+
 async function loadOrders() {
-  const res = await fetch("/api/owner/orders");
+  const res = await fetch(`/api/owner/orders?_t=${Date.now()}`, { cache: "no-store" });
   if (!res.ok) return;
   const data = await res.json();
-  ownerState.orders = data.orders || [];
+  const nextOrders = data.orders || [];
+
+  if (ownerState.knownOrderIds === null) {
+    ownerState.knownOrderIds = new Set(nextOrders.map((o) => o.id));
+  } else {
+    const newlyArrived = nextOrders.filter((o) => !ownerState.knownOrderIds.has(o.id));
+    if (newlyArrived.length > 0) {
+      newlyArrived.forEach((o) => ownerState.knownOrderIds.add(o.id));
+      ownerState.unreadOrders += newlyArrived.length;
+      const latest = newlyArrived[0];
+      $("newOrderAlertText").innerHTML = `🔔 <strong>New Order ${escapeHtml(latest.order_code)}</strong> from ${escapeHtml(latest.customer_name)} (${escapeHtml(latest.customer_phone)}) — ${formatINR(latest.total_amount)} via ${escapeHtml(latest.payment_method)}!`;
+      $("newOrderAlert").classList.remove("hidden");
+      $("ordersBadge").textContent = `${ownerState.unreadOrders} New`;
+      $("ordersBadge").classList.remove("hidden");
+      playOrderChime();
+      showToast(`🔔 New Order ${latest.order_code} received!`);
+    }
+  }
+
+  ownerState.orders = nextOrders;
   renderOrdersList();
   renderTransactionsTable();
 }
@@ -632,14 +679,24 @@ document.addEventListener("DOMContentLoaded", () => {
   $("newProdRate").addEventListener("input", updateNewProdBuyerPreview);
   $("newProdDiscount").addEventListener("input", updateNewProdBuyerPreview);
 
-  document.querySelectorAll(".tab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  $("viewNewOrderBtn").addEventListener("click", () => {
+    switchTab("ownerOrders");
+    dismissNewOrderAlert();
   });
 
-  // Auto-refresh orders every 10s when owner is logged in so new customer orders appear live
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      switchTab(btn.dataset.tab);
+      if (btn.dataset.tab === "ownerOrders") {
+        dismissNewOrderAlert();
+      }
+    });
+  });
+
+  // Auto-refresh orders every 5s when owner is logged in so new customer orders trigger instant notifications
   setInterval(() => {
     if (!document.hidden && !$("ownerDashboardView").classList.contains("hidden")) {
       loadOrders();
     }
-  }, 10000);
+  }, 5000);
 });

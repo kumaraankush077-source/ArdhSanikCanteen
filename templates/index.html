@@ -65,6 +65,7 @@
 
       <div class="header-actions">
         <button class="btn btn-outline-green" id="locationBtn">📍 Set Location</button>
+        <button class="btn btn-outline-green" id="myOrdersBtn">📋 My Orders</button>
         <button class="btn btn-outline-green" id="trackOrderBtn">📦 Track Order</button>
         <button class="btn btn-outline-orange" id="customerAuthBtn">📱 Login with Number</button>
         <button class="btn btn-sm btn-danger hidden" id="customerLogoutBtn" title="Logout">Logout</button>
@@ -74,6 +75,14 @@
       </div>
     </div>
   </header>
+
+  <!-- Customer Last Order ID & Info Strip -->
+  <div id="lastOrderInfoBanner" class="last-order-info hidden">
+    <div class="container last-order-info-inner">
+      <span id="lastOrderInfoText"></span>
+      <button type="button" class="btn btn-sm btn-green" onclick="openMyOrdersModal()">📋 View Full Order History</button>
+    </div>
+  </div>
 
   <!-- Hero Banner -->
   <section class="hero-banner">
@@ -280,6 +289,20 @@
         <button class="icon-close" onclick="closeModal('receiptModal')">✕</button>
       </div>
       <div class="modal-body" id="receiptBody"></div>
+    </div>
+  </div>
+
+  <!-- Customer Order History & Details Modal -->
+  <div class="modal-backdrop hidden" id="myOrdersModal">
+    <div class="modal-card modal-lg">
+      <div class="modal-header green-header">
+        <h3>📋 My Orders &amp; Purchase History</h3>
+        <button class="icon-close" onclick="closeModal('myOrdersModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="myOrdersSummary" class="history-summary-grid"></div>
+        <div id="myOrdersList" class="track-results"></div>
+      </div>
     </div>
   </div>
 

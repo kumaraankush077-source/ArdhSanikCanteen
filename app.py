@@ -991,10 +991,61 @@ def track_orders():
                 "payment_method": r["payment_method"],
                 "upi_utr": r["upi_utr"],
                 "status": r["status"],
+                "owner_note": r["owner_note"],
                 "created_at": r["created_at"],
             }
         )
     return jsonify({"orders": orders})
+
+
+@app.route("/api/orders/history", methods=["GET"])
+def customer_order_history():
+    phone = _normalize_phone(session.get("customer_phone") or request.args.get("phone"))
+    if len(phone) != 10:
+        return jsonify({"error": "Please login with your mobile number to view order history."}), 401
+
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT * FROM orders WHERE customer_phone = ? ORDER BY id DESC",
+        (phone,),
+    ).fetchall()
+    conn.close()
+
+    orders = []
+    total_items_bought = 0
+    total_spent = 0.0
+    for r in rows:
+        items = json.loads(r["items_json"])
+        for it in items:
+            total_items_bought += int(it.get("qty", 0))
+        total_spent += float(r["total_amount"] or 0)
+        orders.append(
+            {
+                "id": r["id"],
+                "order_code": r["order_code"],
+                "customer_name": r["customer_name"],
+                "customer_phone": r["customer_phone"],
+                "delivery_address": r["delivery_address"],
+                "location_label": r["location_label"],
+                "items": items,
+                "total_amount": r["total_amount"],
+                "payment_method": r["payment_method"],
+                "upi_utr": r["upi_utr"],
+                "status": r["status"],
+                "owner_note": r["owner_note"],
+                "created_at": r["created_at"],
+            }
+        )
+
+    return jsonify(
+        {
+            "phone": phone,
+            "total_orders": len(orders),
+            "total_items_bought": total_items_bought,
+            "total_spent": round(total_spent, 2),
+            "orders": orders,
+        }
+    )
 
 
 @app.route("/api/owner/orders", methods=["GET"])

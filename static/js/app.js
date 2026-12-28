@@ -558,6 +558,8 @@ async function confirmOfflineOrder() {
     state.cart = [];
     saveCart();
     closeModal("checkoutModal");
+    localStorage.setItem("ardhsanik_last_order", JSON.stringify(data));
+    refreshLastOrderInfo();
 
     $("receiptBody").innerHTML = `
       <div style="text-align:center; margin-bottom:14px;">
@@ -631,6 +633,8 @@ async function confirmOrder() {
     saveCart();
     $("upiUtr").value = "";
     closeModal("checkoutModal");
+    localStorage.setItem("ardhsanik_last_order", JSON.stringify(data));
+    refreshLastOrderInfo();
 
     $("receiptBody").innerHTML = `
       <div style="text-align:center; margin-bottom:14px;">
@@ -661,6 +665,98 @@ async function confirmOrder() {
   }
 }
 
+// ---------------- Customer Order History & Info ----------------
+
+async function refreshLastOrderInfo() {
+  const banner = $("lastOrderInfoBanner");
+  const textEl = $("lastOrderInfoText");
+  if (!banner || !textEl) return;
+
+  if (state.customer) {
+    try {
+      const res = await fetch(`/api/orders/history?_t=${Date.now()}`, { cache: "no-store" });
+      if (res.ok) {
+        const hist = await res.json();
+        if (hist.orders && hist.orders.length > 0) {
+          const latest = hist.orders[0];
+          textEl.innerHTML = `✅ <strong>Latest Order ID: ${escapeHtml(latest.order_code)}</strong> (${escapeHtml(latest.status)}) • Total Bought on <strong>${escapeHtml(hist.phone)}</strong>: <strong>${hist.total_items_bought} items</strong> (${hist.total_orders} orders)`;
+          banner.classList.remove("hidden");
+          return;
+        }
+      }
+    } catch (_) {}
+  }
+
+  const saved = JSON.parse(localStorage.getItem("ardhsanik_last_order") || "null");
+  if (saved && saved.order_code) {
+    textEl.innerHTML = `✅ <strong>Your Order ID: ${escapeHtml(saved.order_code)}</strong> (${escapeHtml(saved.status)}) — Amount: <strong>${formatINR(saved.total_amount)}</strong>`;
+    banner.classList.remove("hidden");
+  } else {
+    banner.classList.add("hidden");
+  }
+}
+
+function openMyOrdersModal() {
+  requireCustomerLogin(async () => {
+    const summaryEl = $("myOrdersSummary");
+    const listEl = $("myOrdersList");
+    summaryEl.innerHTML = "";
+    listEl.innerHTML = `<p style="color:var(--text-muted);">Loading your order history...</p>`;
+    openModal("myOrdersModal");
+
+    try {
+      const res = await fetch(`/api/orders/history?_t=${Date.now()}`, { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok) {
+        listEl.innerHTML = `<p style="color:var(--danger);">${escapeHtml(data.error || "Could not load order history.")}</p>`;
+        return;
+      }
+
+      summaryEl.innerHTML = `
+        <div class="history-stat">
+          <strong>${data.total_orders}</strong>
+          <span>Orders on ${escapeHtml(data.phone)}</span>
+        </div>
+        <div class="history-stat">
+          <strong>${data.total_items_bought}</strong>
+          <span>Total Products Bought</span>
+        </div>
+        <div class="history-stat">
+          <strong>${formatINR(data.total_spent)}</strong>
+          <span>Total Amount</span>
+        </div>
+      `;
+
+      if (!data.orders || data.orders.length === 0) {
+        listEl.innerHTML = `<p style="color:var(--text-muted);">No orders placed on ${escapeHtml(data.phone)} yet.</p>`;
+        return;
+      }
+
+      listEl.innerHTML = data.orders
+        .map(
+          (o) => `
+          <div class="order-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+              <div>
+                <strong>Order ID: ${escapeHtml(o.order_code)}</strong>
+                <small style="color:var(--text-muted);"> • ${escapeHtml(o.created_at)}</small>
+              </div>
+              <span class="stock-badge in">${escapeHtml(o.status)}</span>
+            </div>
+            <p style="font-size:0.85rem;"><strong>Total:</strong> ${formatINR(o.total_amount)} • <strong>Payment:</strong> ${escapeHtml(o.payment_method)} (Ref: ${escapeHtml(o.upi_utr)})</p>
+            <p style="font-size:0.82rem; color:var(--text-muted);"><strong>Address:</strong> ${escapeHtml(o.delivery_address)}</p>
+            ${o.owner_note ? `<p style="font-size:0.82rem; color:var(--green-dark);"><strong>Owner Note:</strong> ${escapeHtml(o.owner_note)}</p>` : ""}
+            <p style="font-size:0.82rem; margin-top:4px;"><strong>Products:</strong> ${o.items.map((i) => `${escapeHtml(i.name)} × ${i.qty} (${formatINR(i.line_total)})`).join(", ")}</p>
+          </div>
+        `
+        )
+        .join("");
+    } catch (_) {
+      listEl.innerHTML = `<p style="color:var(--danger);">Network error loading order history.</p>`;
+    }
+  });
+}
+
 // ---------------- Track Order ----------------
 
 async function searchOrders() {
@@ -682,6 +778,7 @@ async function searchOrders() {
           <span class="stock-badge in">${escapeHtml(o.status)}</span>
         </div>
         <p style="font-size:0.85rem;"><strong>Total:</strong> ${formatINR(o.total_amount)} via ${escapeHtml(o.payment_method)} (UTR: ${escapeHtml(o.upi_utr)})</p>
+        ${o.owner_note ? `<p style="font-size:0.82rem; color:var(--green-dark);"><strong>Owner Note:</strong> ${escapeHtml(o.owner_note)}</p>` : ""}
         <p style="font-size:0.82rem; color:var(--text-muted);">${o.items.map((i) => `${escapeHtml(i.name)} × ${i.qty}`).join(", ")}</p>
       </div>
     `
@@ -772,8 +869,10 @@ document.addEventListener("DOMContentLoaded", () => {
   $("confirmOfflineOrderBtn").addEventListener("click", confirmOfflineOrder);
   $("confirmOrderBtn").addEventListener("click", confirmOrder);
 
+  $("myOrdersBtn").addEventListener("click", openMyOrdersModal);
   $("trackOrderBtn").addEventListener("click", () => openModal("trackModal"));
   $("searchOrderBtn").addEventListener("click", searchOrders);
+  refreshLastOrderInfo();
 
   window.addEventListener("focus", fetchProducts);
   document.addEventListener("visibilitychange", () => {
