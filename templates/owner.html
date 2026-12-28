@@ -87,7 +87,9 @@
                     <th>Photo</th>
                     <th>Product &amp; Unit</th>
                     <th>Category</th>
-                    <th>Rate (₹)</th>
+                    <th>Original Rate (₹)</th>
+                    <th>Discount (%)</th>
+                    <th>Buyer Price (₹)</th>
                     <th>Stock Status</th>
                     <th>When Available (Owner Note)</th>
                     <th>Actions</th>
@@ -135,8 +137,13 @@
               <input type="text" id="newProdUnit" required placeholder="e.g. 1 kg, 500 ml, 1 pack" />
             </div>
             <div class="form-group">
-              <label>Rate (₹) *</label>
+              <label>Original Rate (₹) *</label>
               <input type="number" step="0.01" min="1" id="newProdRate" required placeholder="e.g. 145" />
+            </div>
+            <div class="form-group">
+              <label>Discount (%)</label>
+              <input type="number" step="1" min="0" max="99" id="newProdDiscount" value="0" placeholder="e.g. 10" />
+              <small id="newProdBuyerPreview" style="color:var(--green-dark); font-weight:700;"></small>
             </div>
             <div class="form-group">
               <label>Icon Emoji (fallback)</label>

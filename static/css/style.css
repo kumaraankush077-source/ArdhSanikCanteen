@@ -544,6 +544,24 @@ body {
   color: var(--green-dark);
 }
 
+.price-block .original-price {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  text-decoration: line-through;
+  margin-right: 6px;
+}
+
+.discount-tag {
+  display: inline-block;
+  background: var(--orange);
+  color: var(--white);
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  margin-left: 4px;
+}
+
 .price-block .unit {
   font-size: 0.75rem;
   color: var(--text-muted);

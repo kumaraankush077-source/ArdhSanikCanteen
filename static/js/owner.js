@@ -210,7 +210,13 @@ function renderProductsTable() {
         </td>
         <td>${escapeHtml(p.category)}</td>
         <td>
-          <input type="number" step="0.01" min="1" class="inline-input inline-rate" id="rate-${p.id}" value="${p.rate}" oninput="scheduleAutoSaveProduct(${p.id})" onchange="saveProductRow(${p.id}, true)" />
+          <input type="number" step="0.01" min="1" class="inline-input inline-rate" id="rate-${p.id}" value="${p.rate}" oninput="updateRowBuyerPreview(${p.id}); scheduleAutoSaveProduct(${p.id})" onchange="saveProductRow(${p.id}, true)" />
+        </td>
+        <td>
+          <input type="number" step="1" min="0" max="99" class="inline-input" style="width:70px;" id="disc-${p.id}" value="${p.discount_percent || 0}" oninput="updateRowBuyerPreview(${p.id}); scheduleAutoSaveProduct(${p.id})" onchange="saveProductRow(${p.id}, true)" />
+        </td>
+        <td>
+          <strong id="buyer-${p.id}" style="color:var(--green-dark);">${formatINR(p.buyer_price ?? p.rate)}</strong>
         </td>
         <td>
           <select class="inline-input" id="stock-${p.id}" onchange="saveProductRow(${p.id}, true)">
@@ -248,6 +254,14 @@ function renderLiveEditedPreview(p) {
       ? `<div class="availability-note">🕒 ${escapeHtml(p.availability_note)}</div>`
       : "";
 
+  const hasDisc = Number(p.discount_percent || 0) > 0;
+  const buyerPrice = p.buyer_price ?? p.rate;
+  const priceHtml = hasDisc
+    ? `<span class="original-price">${formatINR(p.rate)}</span>
+       <span class="discount-tag">${p.discount_percent}% OFF</span><br/>
+       <span class="price">${formatINR(buyerPrice)}</span>`
+    : `<span class="price">${formatINR(p.rate)}</span>`;
+
   box.innerHTML = `
     <article class="product-card ${p.in_stock ? "" : "out-of-stock"}" style="margin:0;">
       <div>
@@ -258,13 +272,21 @@ function renderLiveEditedPreview(p) {
       </div>
       <div class="card-bottom">
         <div class="price-block">
-          <span class="price">${formatINR(p.rate)}</span>
+          ${priceHtml}
           <span class="unit">per ${escapeHtml(p.unit)}</span>
         </div>
         <span class="stock-badge in">Updated ✓</span>
       </div>
     </article>
   `;
+}
+
+function updateRowBuyerPreview(id) {
+  const rate = parseFloat($(`rate-${id}`)?.value || 0);
+  const disc = Math.max(0, Math.min(99, parseFloat($(`disc-${id}`)?.value || 0) || 0));
+  const buyer = Math.round(rate * (1 - disc / 100) * 100) / 100;
+  const el = $(`buyer-${id}`);
+  if (el && !isNaN(buyer)) el.textContent = formatINR(buyer);
 }
 
 const __prodTimers = {};
@@ -279,6 +301,7 @@ async function saveProductRow(id, isAuto = false) {
   const rate = parseFloat(rateEl.value);
   if (isNaN(rate) || rate <= 0) return;
 
+  const discount_percent = Math.max(0, Math.min(99, parseFloat($(`disc-${id}`)?.value || 0) || 0));
   const name = ($(`name-${id}`)?.value || "").trim();
   const unit = ($(`unit-${id}`)?.value || "").trim();
   const in_stock = $(`stock-${id}`).value === "true";
@@ -287,7 +310,7 @@ async function saveProductRow(id, isAuto = false) {
   const res = await fetch(`/api/products/${id}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name, unit, rate, in_stock, availability_note }),
+    body: JSON.stringify({ name, unit, rate, discount_percent, in_stock, availability_note }),
   });
   const data = await res.json();
   if (!res.ok) {
@@ -296,6 +319,8 @@ async function saveProductRow(id, isAuto = false) {
   }
   const idx = ownerState.products.findIndex((p) => p.id === id);
   if (idx !== -1) ownerState.products[idx] = data;
+  const buyerEl = $(`buyer-${id}`);
+  if (buyerEl) buyerEl.textContent = formatINR(data.buyer_price);
   renderLiveEditedPreview(data);
 
   const badge = $(`prod-saved-${id}`);
@@ -339,6 +364,7 @@ async function addNewProduct(e) {
     category: $("newProdCategory").value.trim(),
     unit: $("newProdUnit").value.trim(),
     rate: parseFloat($("newProdRate").value),
+    discount_percent: Math.max(0, Math.min(99, parseFloat($("newProdDiscount").value || 0) || 0)),
     image_emoji: $("newProdEmoji").value.trim() || "🛒",
     image_url,
     in_stock: $("newProdStock").value === "true",
@@ -596,6 +622,15 @@ document.addEventListener("DOMContentLoaded", () => {
     preview.innerHTML = `<img src="${URL.createObjectURL(file)}" alt="Preview" />`;
     preview.classList.remove("hidden");
   });
+
+  const updateNewProdBuyerPreview = () => {
+    const r = parseFloat($("newProdRate").value || 0);
+    const d = Math.max(0, Math.min(99, parseFloat($("newProdDiscount").value || 0) || 0));
+    const el = $("newProdBuyerPreview");
+    if (el) el.textContent = r > 0 ? `Buyer Price: ${formatINR(r * (1 - d / 100))}` : "";
+  };
+  $("newProdRate").addEventListener("input", updateNewProdBuyerPreview);
+  $("newProdDiscount").addEventListener("input", updateNewProdBuyerPreview);
 
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));

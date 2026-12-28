@@ -229,13 +229,14 @@ async function fetchProducts() {
     state.products = nextProducts;
     state.categories = nextCategories;
 
-    // Sync any updated product rates/availability into active cart
+    // Sync any updated product buyer prices into active cart
     let cartChanged = false;
     state.cart = state.cart.map((item) => {
       const live = nextProducts.find((p) => p.id === item.product_id);
-      if (live && live.rate !== item.rate) {
+      const livePrice = live ? (live.buyer_price ?? live.rate) : null;
+      if (live && livePrice !== item.rate) {
         cartChanged = true;
-        return { ...item, rate: live.rate };
+        return { ...item, rate: livePrice };
       }
       return item;
     });
@@ -317,6 +318,14 @@ function renderProducts() {
         ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}" class="product-thumb" />`
         : `<div class="product-emoji">${escapeHtml(p.image_emoji || "🛒")}</div>`;
 
+      const hasDiscount = Number(p.discount_percent || 0) > 0;
+      const buyerPrice = p.buyer_price ?? p.rate;
+      const priceHtml = hasDiscount
+        ? `<span class="original-price">${formatINR(p.rate)}</span>
+           <span class="discount-tag">${p.discount_percent}% OFF</span><br/>
+           <span class="price">${formatINR(buyerPrice)}</span>`
+        : `<span class="price">${formatINR(p.rate)}</span>`;
+
       return `
         <article class="product-card ${outClass}">
           <div>
@@ -331,7 +340,7 @@ function renderProducts() {
           </div>
           <div class="card-bottom">
             <div class="price-block">
-              <span class="price">${formatINR(p.rate)}</span>
+              ${priceHtml}
               <span class="unit">per ${escapeHtml(p.unit)}</span>
             </div>
             ${actionBtn}
@@ -369,16 +378,17 @@ function addToCart(productId) {
       showToast("This item is currently out of stock.");
       return;
     }
+    const unitPrice = product.buyer_price ?? product.rate;
     const existing = state.cart.find((c) => c.product_id === productId);
     if (existing) {
       existing.qty += 1;
-      existing.rate = product.rate;
+      existing.rate = unitPrice;
     } else {
       state.cart.push({
         product_id: product.id,
         name: product.name,
         unit: product.unit,
-        rate: product.rate,
+        rate: unitPrice,
         qty: 1,
       });
     }

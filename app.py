@@ -210,6 +210,7 @@ def init_db():
             category TEXT NOT NULL DEFAULT 'General',
             unit TEXT NOT NULL DEFAULT '1 pc',
             rate REAL NOT NULL,
+            discount_percent REAL NOT NULL DEFAULT 0,
             in_stock INTEGER NOT NULL DEFAULT 1,
             availability_note TEXT NOT NULL DEFAULT 'Available now',
             image_emoji TEXT NOT NULL DEFAULT '🛒',
@@ -259,11 +260,15 @@ def init_db():
         """
     )
 
-    if not USE_POSTGRES:
+    if USE_POSTGRES:
+        cur.execute("ALTER TABLE products ADD COLUMN IF NOT EXISTS discount_percent REAL NOT NULL DEFAULT 0")
+    else:
         # Safe column migrations for existing SQLite databases
         prod_cols = {r[1] for r in cur.execute("PRAGMA table_info(products)").fetchall()}
         if "image_url" not in prod_cols:
             cur.execute("ALTER TABLE products ADD COLUMN image_url TEXT NOT NULL DEFAULT ''")
+        if "discount_percent" not in prod_cols:
+            cur.execute("ALTER TABLE products ADD COLUMN discount_percent REAL NOT NULL DEFAULT 0")
 
         ord_cols = {r[1] for r in cur.execute("PRAGMA table_info(orders)").fetchall()}
         if "owner_note" not in ord_cols:
@@ -329,14 +334,23 @@ def owner_required(fn):
     return wrapper
 
 
+def compute_buyer_price(rate, discount_percent):
+    d = max(0.0, min(99.0, float(discount_percent or 0)))
+    return round(float(rate) * (1.0 - d / 100.0), 2)
+
+
 def row_to_product(row):
+    discount_percent = float(row["discount_percent"] or 0) if "discount_percent" in row.keys() else 0.0
+    rate = float(row["rate"])
     return {
         "id": row["id"],
         "name": row["name"],
         "brand": row["brand"],
         "category": row["category"],
         "unit": row["unit"],
-        "rate": row["rate"],
+        "rate": rate,
+        "discount_percent": round(discount_percent, 2),
+        "buyer_price": compute_buyer_price(rate, discount_percent),
         "in_stock": bool(row["in_stock"]),
         "availability_note": row["availability_note"],
         "image_emoji": row["image_emoji"],
@@ -636,6 +650,12 @@ def add_product():
     except (TypeError, ValueError):
         return jsonify({"error": "Rate must be a valid number."}), 400
 
+    try:
+        discount_percent = float(data.get("discount_percent", 0) or 0)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Discount must be a valid number."}), 400
+    discount_percent = max(0.0, min(99.0, discount_percent))
+
     if not name or rate <= 0:
         return jsonify({"error": "Product name and positive rate are required."}), 400
 
@@ -644,8 +664,8 @@ def add_product():
     cur = conn.execute(
         """
         INSERT INTO products
-        (name, brand, category, unit, rate, in_stock, availability_note, image_emoji, image_url, description, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (name, brand, category, unit, rate, discount_percent, in_stock, availability_note, image_emoji, image_url, description, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             name,
@@ -653,6 +673,7 @@ def add_product():
             category,
             unit,
             round(rate, 2),
+            round(discount_percent, 2),
             1 if in_stock else 0,
             availability_note,
             image_emoji,
@@ -699,6 +720,15 @@ def update_product(product_id):
     else:
         rate = existing["rate"]
 
+    if "discount_percent" in data:
+        try:
+            discount_percent = max(0.0, min(99.0, float(data["discount_percent"] or 0)))
+        except (TypeError, ValueError):
+            conn.close()
+            return jsonify({"error": "Discount must be a valid number."}), 400
+    else:
+        discount_percent = float(existing["discount_percent"] or 0) if "discount_percent" in existing.keys() else 0.0
+
     in_stock = bool(data["in_stock"]) if "in_stock" in data else bool(existing["in_stock"])
     availability_note = str(
         data.get("availability_note", existing["availability_note"])
@@ -710,7 +740,7 @@ def update_product(product_id):
     conn.execute(
         """
         UPDATE products
-        SET name = ?, brand = ?, category = ?, unit = ?, rate = ?, in_stock = ?,
+        SET name = ?, brand = ?, category = ?, unit = ?, rate = ?, discount_percent = ?, in_stock = ?,
             availability_note = ?, image_emoji = ?, image_url = ?, description = ?, updated_at = ?
         WHERE id = ?
         """,
@@ -720,6 +750,7 @@ def update_product(product_id):
             category,
             unit,
             round(rate, 2),
+            round(discount_percent, 2),
             1 if in_stock else 0,
             availability_note,
             image_emoji,
@@ -824,14 +855,18 @@ def create_order():
                     "error": f"{row['name']} is currently out of stock ({row['availability_note']})."
                 }
             ), 400
-        line_total = round(row["rate"] * qty, 2)
+        disc = float(row["discount_percent"] or 0) if "discount_percent" in row.keys() else 0.0
+        unit_price = compute_buyer_price(row["rate"], disc)
+        line_total = round(unit_price * qty, 2)
         total_amount += line_total
         verified_items.append(
             {
                 "product_id": row["id"],
                 "name": row["name"],
                 "unit": row["unit"],
-                "rate": row["rate"],
+                "rate": unit_price,
+                "original_rate": float(row["rate"]),
+                "discount_percent": disc,
                 "qty": qty,
                 "line_total": line_total,
             }
