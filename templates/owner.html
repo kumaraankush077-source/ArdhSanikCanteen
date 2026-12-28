@@ -220,18 +220,33 @@
           </div>
         </div>
 
-        <!-- Tab 5: BHIM UPI Settings -->
+        <!-- Tab 5: BHIM UPI Settings & Migration -->
         <div class="tab-content hidden" id="tab-ownerSettings">
-          <div class="settings-card">
-            <h4>BHIM UPI Merchant Configuration</h4>
-            <p style="margin-bottom: 12px; color: var(--text-muted); font-size: 0.88rem;">
-              All customer online payments are routed strictly via BHIM UPI to this UPI ID.
-            </p>
-            <div class="form-group">
-              <label for="settingUpiId">Store BHIM UPI ID</label>
-              <input type="text" id="settingUpiId" placeholder="e.g. 9006395087@upi" />
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap:16px;">
+            <div class="settings-card">
+              <h4>BHIM UPI Merchant Configuration</h4>
+              <p style="margin-bottom: 12px; color: var(--text-muted); font-size: 0.88rem;">
+                All customer online payments are routed strictly via UPI to this UPI ID.
+              </p>
+              <div class="form-group">
+                <label for="settingUpiId">Store BHIM UPI ID</label>
+                <input type="text" id="settingUpiId" placeholder="e.g. Q012190686@ybl" />
+              </div>
+              <button class="btn btn-orange" id="saveSettingsBtn">💾 Save BHIM UPI ID</button>
             </div>
-            <button class="btn btn-orange" id="saveSettingsBtn">💾 Save BHIM UPI ID</button>
+
+            <div class="settings-card">
+              <h4>🔄 Import Data from Previous Neon DB</h4>
+              <p style="margin-bottom: 12px; color: var(--text-muted); font-size: 0.88rem;">
+                Paste your old Neon <code>postgresql://...</code> URL once its quota resets to copy all products, customers, and orders into your current database without duplicates.
+              </p>
+              <div class="form-group">
+                <label for="neonSourceUrl">Previous Neon Connection URL</label>
+                <input type="password" id="neonSourceUrl" placeholder="postgresql://neondb_owner:...@ep-...neon.tech/neondb?sslmode=require" />
+              </div>
+              <button class="btn btn-green" id="migrateNeonBtn">🚀 Import Data from Neon</button>
+              <p id="migrateStatusText" style="margin-top:8px; font-size:0.84rem; color:var(--green-dark);"></p>
+            </div>
           </div>
         </div>
       </div>

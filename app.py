@@ -1163,6 +1163,137 @@ def bhim_upi_link():
     )
 
 
+@app.route("/api/owner/migrate-from-url", methods=["POST"])
+@owner_required
+def migrate_from_source_db():
+    data = request.get_json(silent=True) or {}
+    source_url = str(data.get("source_url", "")).strip()
+    if source_url.startswith("postgres://"):
+        source_url = "postgresql://" + source_url[len("postgres://"):]
+    if not source_url.startswith("postgresql://"):
+        return jsonify({"error": "Please enter a valid postgresql:// connection URL from Neon."}), 400
+
+    try:
+        import psycopg2
+        import psycopg2.extras
+        src_conn = psycopg2.connect(source_url, connect_timeout=10)
+        src_cur = src_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+    except Exception as exc:
+        return jsonify({"error": f"Could not connect to Neon database: {exc}"}), 400
+
+    imported = {"products": 0, "customers": 0, "orders": 0}
+    try:
+        dst = get_db()
+        existing_names = {
+            (r["name"] or "").strip().lower()
+            for r in dst.execute("SELECT name FROM products").fetchall()
+        }
+
+        src_cur.execute("SELECT * FROM products ORDER BY id ASC")
+        for p in src_cur.fetchall():
+            pname = (p.get("name") or "").strip()
+            if not pname or pname.lower() in existing_names:
+                continue
+            dst.execute(
+                """
+                INSERT INTO products
+                (name, brand, category, unit, rate, discount_percent, in_stock, availability_note, image_emoji, image_url, description, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    pname,
+                    p.get("brand") or "Local",
+                    p.get("category") or "General",
+                    p.get("unit") or "1 pc",
+                    float(p.get("rate") or 0),
+                    float(p.get("discount_percent") or 0),
+                    int(p.get("in_stock") if p.get("in_stock") is not None else 1),
+                    p.get("availability_note") or "Available now",
+                    p.get("image_emoji") or "🛒",
+                    p.get("image_url") or "",
+                    p.get("description") or "",
+                    p.get("created_at") or datetime.now().isoformat(timespec="seconds"),
+                    p.get("updated_at") or datetime.now().isoformat(timespec="seconds"),
+                ),
+            )
+            existing_names.add(pname.lower())
+            imported["products"] += 1
+
+        existing_phones = {
+            r["phone"] for r in dst.execute("SELECT phone FROM customers").fetchall()
+        }
+        try:
+            src_cur.execute("SELECT * FROM customers ORDER BY id ASC")
+            for c in src_cur.fetchall():
+                ph = (c.get("phone") or "").strip()
+                if not ph or ph in existing_phones:
+                    continue
+                dst.execute(
+                    """
+                    INSERT INTO customers (phone, name, address, lat, lng, location_label, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        ph,
+                        c.get("name") or "",
+                        c.get("address") or "",
+                        c.get("lat") or "",
+                        c.get("lng") or "",
+                        c.get("location_label") or "",
+                        c.get("created_at") or datetime.now().isoformat(timespec="seconds"),
+                        c.get("updated_at") or datetime.now().isoformat(timespec="seconds"),
+                    ),
+                )
+                existing_phones.add(ph)
+                imported["customers"] += 1
+        except Exception:
+            pass
+
+        existing_codes = {
+            r["order_code"] for r in dst.execute("SELECT order_code FROM orders").fetchall()
+        }
+        try:
+            src_cur.execute("SELECT * FROM orders ORDER BY id ASC")
+            for o in src_cur.fetchall():
+                oc = (o.get("order_code") or "").strip()
+                if not oc or oc in existing_codes:
+                    continue
+                dst.execute(
+                    """
+                    INSERT INTO orders
+                    (order_code, customer_name, customer_phone, delivery_address, delivery_lat, delivery_lng, location_label, items_json, total_amount, payment_method, upi_utr, status, owner_note, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        oc,
+                        o.get("customer_name") or "",
+                        o.get("customer_phone") or "",
+                        o.get("delivery_address") or "",
+                        o.get("delivery_lat") or "",
+                        o.get("delivery_lng") or "",
+                        o.get("location_label") or "",
+                        o.get("items_json") or "[]",
+                        float(o.get("total_amount") or 0),
+                        o.get("payment_method") or "UPI QR Code",
+                        o.get("upi_utr") or "",
+                        o.get("status") or "Confirmed (UPI)",
+                        o.get("owner_note") or "",
+                        o.get("created_at") or datetime.now().isoformat(timespec="seconds"),
+                    ),
+                )
+                existing_codes.add(oc)
+                imported["orders"] += 1
+        except Exception:
+            pass
+
+        dst.commit()
+        dst.close()
+    finally:
+        src_conn.close()
+
+    return jsonify({"ok": True, "imported": imported})
+
+
 # Initialize DB on module import so serverless platforms (e.g. Vercel) work on cold starts
 INIT_DB_ERROR = ""
 try:
