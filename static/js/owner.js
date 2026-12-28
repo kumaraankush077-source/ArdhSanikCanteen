@@ -1,0 +1,493 @@
+const ownerState = {
+  products: [],
+  orders: [],
+  storeInfo: {},
+};
+
+const $ = (id) => document.getElementById(id);
+
+function showToast(msg) {
+  const toast = $("toast");
+  toast.textContent = msg;
+  toast.classList.remove("hidden");
+  clearTimeout(window.__toastTimer);
+  window.__toastTimer = setTimeout(() => toast.classList.add("hidden"), 2800);
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function formatINR(amount) {
+  return `₹${Number(amount || 0).toFixed(2)}`;
+}
+
+function switchTab(tabName) {
+  document.querySelectorAll(".tab-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === tabName);
+  });
+  document.querySelectorAll(".tab-content").forEach((c) => c.classList.add("hidden"));
+  $(`tab-${tabName}`).classList.remove("hidden");
+}
+
+async function checkAuth() {
+  const res = await fetch("/api/owner/status");
+  const data = await res.json();
+  if (data.is_owner) {
+    showDashboard();
+  } else {
+    $("ownerLoginView").classList.remove("hidden");
+    $("ownerDashboardView").classList.add("hidden");
+  }
+}
+
+async function showDashboard() {
+  $("ownerLoginView").classList.add("hidden");
+  $("ownerDashboardView").classList.remove("hidden");
+  await Promise.all([loadStoreInfo(), loadProducts(), loadOrders()]);
+}
+
+async function loadStoreInfo() {
+  const res = await fetch("/api/store-info");
+  if (res.ok) {
+    ownerState.storeInfo = await res.json();
+    $("settingUpiId").value = ownerState.storeInfo.bhim_upi_id || "";
+  }
+}
+
+async function loadProducts() {
+  const res = await fetch("/api/products");
+  const data = await res.json();
+  ownerState.products = data.products || [];
+  renderProductsTable();
+}
+
+async function loadOrders() {
+  const res = await fetch("/api/owner/orders");
+  if (!res.ok) return;
+  const data = await res.json();
+  ownerState.orders = data.orders || [];
+  renderOrdersList();
+  renderTransactionsTable();
+}
+
+async function uploadPhotoFile(file) {
+  const formData = new FormData();
+  formData.append("photo", file);
+  const res = await fetch("/api/owner/upload-photo", {
+    method: "POST",
+    body: formData,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Photo upload failed");
+  return data.image_url;
+}
+
+async function uploadRowPhoto(productId, inputEl) {
+  const file = inputEl.files && inputEl.files[0];
+  if (!file) return;
+  try {
+    const image_url = await uploadPhotoFile(file);
+    const res = await fetch(`/api/products/${productId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ image_url }),
+    });
+    if (res.ok) {
+      await loadProducts();
+      showToast("Product photo uploaded & saved!");
+    }
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+function renderProductsTable() {
+  const filter = ($("adminSearch").value || "").toLowerCase();
+  const rows = ownerState.products.filter(
+    (p) =>
+      p.name.toLowerCase().includes(filter) ||
+      p.category.toLowerCase().includes(filter) ||
+      p.brand.toLowerCase().includes(filter)
+  );
+
+  $("adminProductRows").innerHTML = rows
+    .map(
+      (p) => `
+      <tr>
+        <td>
+          ${
+            p.image_url
+              ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}" class="admin-thumb" />`
+              : `<div style="font-size:1.4rem; margin-bottom:4px;">${escapeHtml(p.image_emoji || "🛒")}</div>`
+          }
+          <label class="upload-mini-label">
+            📷 Photo
+            <input type="file" accept="image/*" onchange="uploadRowPhoto(${p.id}, this)" />
+          </label>
+        </td>
+        <td>
+          <strong>${escapeHtml(p.name)}</strong><br/>
+          <small style="color:var(--text-muted);">${escapeHtml(p.brand)} • ${escapeHtml(p.unit)}</small>
+        </td>
+        <td>${escapeHtml(p.category)}</td>
+        <td>
+          <input type="number" step="0.01" min="1" class="inline-input inline-rate" id="rate-${p.id}" value="${p.rate}" oninput="scheduleAutoSaveProduct(${p.id})" onchange="saveProductRow(${p.id}, true)" />
+        </td>
+        <td>
+          <select class="inline-input" id="stock-${p.id}" onchange="saveProductRow(${p.id}, true)">
+            <option value="true" ${p.in_stock ? "selected" : ""}>In Stock</option>
+            <option value="false" ${!p.in_stock ? "selected" : ""}>Out of Stock</option>
+          </select>
+        </td>
+        <td>
+          <input type="text" class="inline-input inline-note" id="note-${p.id}" value="${escapeHtml(p.availability_note)}" placeholder="When available..." oninput="scheduleAutoSaveProduct(${p.id})" onchange="saveProductRow(${p.id}, true)" />
+        </td>
+        <td>
+          <div style="display:flex; gap:6px;">
+            <button class="btn btn-green btn-sm" onclick="saveProductRow(${p.id}, false)">Save</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteProduct(${p.id})">Delete</button>
+          </div>
+          <small id="prod-saved-${p.id}" style="color:var(--green-dark); font-size:0.7rem;"></small>
+        </td>
+      </tr>
+    `
+    )
+    .join("");
+}
+
+const __prodTimers = {};
+function scheduleAutoSaveProduct(id) {
+  clearTimeout(__prodTimers[id]);
+  __prodTimers[id] = setTimeout(() => saveProductRow(id, true), 450);
+}
+
+async function saveProductRow(id, isAuto = false) {
+  const rateEl = $(`rate-${id}`);
+  if (!rateEl) return;
+  const rate = parseFloat(rateEl.value);
+  if (isNaN(rate) || rate <= 0) return;
+
+  const in_stock = $(`stock-${id}`).value === "true";
+  const availability_note = $(`note-${id}`).value.trim();
+
+  const res = await fetch(`/api/products/${id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ rate, in_stock, availability_note }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    showToast(data.error || "Update failed");
+    return;
+  }
+  const idx = ownerState.products.findIndex((p) => p.id === id);
+  if (idx !== -1) ownerState.products[idx] = data;
+
+  const badge = $(`prod-saved-${id}`);
+  if (badge) badge.textContent = "✓ Saved to DB";
+  if (!isAuto) showToast(`Saved ${data.name} to database`);
+}
+
+async function deleteProduct(id) {
+  const res = await fetch(`/api/products/${id}`, { method: "DELETE" });
+  if (res.ok) {
+    await loadProducts();
+    showToast("Product removed from database");
+  }
+}
+
+async function removeAllOutOfStock() {
+  const res = await fetch("/api/products/out-of-stock", { method: "DELETE" });
+  const data = await res.json();
+  if (res.ok) {
+    await loadProducts();
+    showToast(`Removed ${data.deleted_count} out-of-stock product(s)`);
+  }
+}
+
+async function addNewProduct(e) {
+  e.preventDefault();
+  let image_url = $("newProdPhotoUrl").value.trim();
+  const fileInput = $("newProdPhotoFile");
+  if (fileInput.files && fileInput.files[0]) {
+    try {
+      image_url = await uploadPhotoFile(fileInput.files[0]);
+    } catch (err) {
+      showToast(err.message);
+      return;
+    }
+  }
+
+  const payload = {
+    name: $("newProdName").value.trim(),
+    brand: $("newProdBrand").value.trim() || "Local",
+    category: $("newProdCategory").value.trim(),
+    unit: $("newProdUnit").value.trim(),
+    rate: parseFloat($("newProdRate").value),
+    image_emoji: $("newProdEmoji").value.trim() || "🛒",
+    image_url,
+    in_stock: $("newProdStock").value === "true",
+    availability_note: $("newProdNote").value.trim(),
+    description: $("newProdDesc").value.trim(),
+  };
+
+  const res = await fetch("/api/products", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    showToast(data.error || "Could not add product");
+    return;
+  }
+  $("addProductForm").reset();
+  $("newProdEmoji").value = "🛒";
+  $("newProdPhotoPreview").innerHTML = "";
+  $("newProdPhotoPreview").classList.add("hidden");
+  await loadProducts();
+  switchTab("manageProducts");
+  showToast(`Added "${data.name}" to database!`);
+}
+
+function formatLocationHtml(o) {
+  if (o.delivery_lat && o.delivery_lng) {
+    const mapsUrl = `https://www.google.com/maps?q=${encodeURIComponent(o.delivery_lat)},${encodeURIComponent(o.delivery_lng)}`;
+    return `<a href="${mapsUrl}" target="_blank" rel="noopener" style="color:var(--orange-dark); font-weight:600;">📍 View on Map (${escapeHtml(o.delivery_lat)}, ${escapeHtml(o.delivery_lng)})</a>${
+      o.location_label ? ` — ${escapeHtml(o.location_label)}` : ""
+    }`;
+  }
+  return o.location_label ? `📍 ${escapeHtml(o.location_label)}` : "📍 Not shared";
+}
+
+function renderOrdersList() {
+  const container = $("ownerOrdersList");
+  const q = ($("adminOrderSearch").value || "").trim().toLowerCase();
+  const filtered = q
+    ? ownerState.orders.filter(
+        (o) =>
+          o.order_code.toLowerCase().includes(q) ||
+          o.customer_name.toLowerCase().includes(q) ||
+          o.customer_phone.toLowerCase().includes(q) ||
+          o.upi_utr.toLowerCase().includes(q)
+      )
+    : ownerState.orders;
+
+  if (!filtered.length) {
+    container.innerHTML = `<p style="color:var(--text-muted);">No orders found.</p>`;
+    return;
+  }
+
+  container.innerHTML = filtered
+    .map(
+      (o) => `
+      <div class="order-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div>
+            <strong>${escapeHtml(o.order_code)}</strong> — ${formatINR(o.total_amount)}
+            <small style="color:var(--text-muted);">(${escapeHtml(o.created_at)})</small>
+          </div>
+          <span class="utr-code" id="ord-utr-badge-${o.id}">UTR: ${escapeHtml(o.upi_utr)}</span>
+        </div>
+        <p style="font-size:0.82rem; margin-top:6px;"><strong>Items:</strong> ${o.items.map((i) => `${escapeHtml(i.name)} × ${i.qty} (${formatINR(i.line_total)})`).join(", ")}</p>
+        <p style="font-size:0.82rem; margin-top:4px;"><strong>Customer Location:</strong> ${formatLocationHtml(o)}</p>
+
+        <div class="order-edit-grid">
+          <div class="form-group" style="margin:0;">
+            <label>Order Status</label>
+            <select id="ord-status-${o.id}" class="inline-input" style="width:100%;" onchange="saveOrderEdits(${o.id}, true)">
+              ${["Booked (Offline Store Pickup)", "Ready for Store Pickup", "Confirmed (BHIM UPI)", "Packed", "Out for Delivery", "Delivered", "Cancelled"]
+                .map((st) => `<option value="${st}" ${o.status === st ? "selected" : ""}>${st}</option>`)
+                .join("")}
+            </select>
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label>BHIM UTR / Transaction ID</label>
+            <input type="text" id="ord-utr-${o.id}" class="inline-input" style="width:100%;" value="${escapeHtml(o.upi_utr)}" oninput="scheduleAutoSaveOrder(${o.id})" onchange="saveOrderEdits(${o.id}, true)" />
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label>Customer Name</label>
+            <input type="text" id="ord-name-${o.id}" class="inline-input" style="width:100%;" value="${escapeHtml(o.customer_name)}" oninput="scheduleAutoSaveOrder(${o.id})" onchange="saveOrderEdits(${o.id}, true)" />
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label>Customer Phone</label>
+            <input type="text" id="ord-phone-${o.id}" class="inline-input" style="width:100%;" value="${escapeHtml(o.customer_phone)}" oninput="scheduleAutoSaveOrder(${o.id})" onchange="saveOrderEdits(${o.id}, true)" />
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label>Delivery Address</label>
+            <input type="text" id="ord-addr-${o.id}" class="inline-input" style="width:100%;" value="${escapeHtml(o.delivery_address)}" oninput="scheduleAutoSaveOrder(${o.id})" onchange="saveOrderEdits(${o.id}, true)" />
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label>Owner Note</label>
+            <input type="text" id="ord-note-${o.id}" class="inline-input" style="width:100%;" value="${escapeHtml(o.owner_note || "")}" placeholder="Optional note" oninput="scheduleAutoSaveOrder(${o.id})" onchange="saveOrderEdits(${o.id}, true)" />
+          </div>
+        </div>
+        <div style="margin-top:10px; display:flex; justify-content:space-between; align-items:center;">
+          <small id="ord-saved-${o.id}" style="color:var(--green-dark); font-size:0.78rem;"></small>
+          <button class="btn btn-green btn-sm" onclick="saveOrderEdits(${o.id}, false)">💾 Save Order Changes</button>
+        </div>
+      </div>
+    `
+    )
+    .join("");
+}
+
+const __ordTimers = {};
+function scheduleAutoSaveOrder(orderId) {
+  clearTimeout(__ordTimers[orderId]);
+  __ordTimers[orderId] = setTimeout(() => saveOrderEdits(orderId, true), 450);
+}
+
+async function saveOrderEdits(orderId, isAuto = false) {
+  const statusEl = $(`ord-status-${orderId}`);
+  if (!statusEl) return;
+  const payload = {
+    status: statusEl.value,
+    upi_utr: $(`ord-utr-${orderId}`).value.trim(),
+    customer_name: $(`ord-name-${orderId}`).value.trim(),
+    customer_phone: $(`ord-phone-${orderId}`).value.trim(),
+    delivery_address: $(`ord-addr-${orderId}`).value.trim(),
+    owner_note: $(`ord-note-${orderId}`).value.trim(),
+  };
+  const res = await fetch(`/api/owner/orders/${orderId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    showToast(data.error || "Could not update order");
+    return;
+  }
+  const idx = ownerState.orders.findIndex((o) => o.id === orderId);
+  if (idx !== -1) ownerState.orders[idx] = data.order;
+  renderTransactionsTable();
+
+  const badge = $(`ord-utr-badge-${orderId}`);
+  if (badge) badge.textContent = `UTR: ${data.order.upi_utr}`;
+  const saved = $(`ord-saved-${orderId}`);
+  if (saved) saved.textContent = "✓ Automatically saved to database";
+  if (!isAuto) showToast(`Order ${data.order.order_code} saved!`);
+}
+
+function renderTransactionsTable() {
+  const tbody = $("transactionsRows");
+  const pill = $("txSummaryPill");
+  const q = ($("txSearch").value || "").trim().toLowerCase();
+
+  const filtered = q
+    ? ownerState.orders.filter(
+        (o) =>
+          o.upi_utr.toLowerCase().includes(q) ||
+          o.order_code.toLowerCase().includes(q) ||
+          o.customer_phone.toLowerCase().includes(q) ||
+          o.customer_name.toLowerCase().includes(q)
+      )
+    : ownerState.orders;
+
+  const totalSum = filtered.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+  pill.textContent = `Total: ${formatINR(totalSum)} (${filtered.length} txn${filtered.length === 1 ? "" : "s"})`;
+
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:20px;">No transactions found.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtered
+    .map(
+      (o) => `
+      <tr>
+        <td>
+          <span class="utr-code">${escapeHtml(o.upi_utr)}</span><br/>
+          <small style="color:var(--text-muted);">${escapeHtml(o.payment_method)}</small>
+        </td>
+        <td>
+          <strong>${escapeHtml(o.order_code)}</strong><br/>
+          <small style="color:var(--text-muted);">${escapeHtml(o.created_at)}</small>
+        </td>
+        <td>
+          <strong>${escapeHtml(o.customer_name)}</strong> (${escapeHtml(o.customer_phone)})<br/>
+          <small style="color:var(--text-muted);">${escapeHtml(o.delivery_address)}</small><br/>
+          <small>${formatLocationHtml(o)}</small>
+        </td>
+        <td>
+          ${o.items.map((i) => `${escapeHtml(i.name)} × ${i.qty} (${formatINR(i.line_total)})`).join("<br/>")}
+        </td>
+        <td><strong style="color:var(--green-dark);">${formatINR(o.total_amount)}</strong></td>
+        <td><span class="stock-badge in">${escapeHtml(o.status)}</span></td>
+      </tr>
+    `
+    )
+    .join("");
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  checkAuth();
+
+  $("ownerLoginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const passcode = $("ownerPasscode").value.trim();
+    const res = await fetch("/api/owner/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ passcode }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || "Invalid passcode");
+      return;
+    }
+    $("ownerPasscode").value = "";
+    showDashboard();
+  });
+
+  $("ownerLogoutBtn").addEventListener("click", async () => {
+    await fetch("/api/owner/logout", { method: "POST" });
+    $("ownerDashboardView").classList.add("hidden");
+    $("ownerLoginView").classList.remove("hidden");
+    showToast("Logged out");
+  });
+
+  $("adminSearch").addEventListener("input", renderProductsTable);
+  $("quickAddProductBtn").addEventListener("click", () => switchTab("addProduct"));
+  $("removeOutOfStockBtn").addEventListener("click", removeAllOutOfStock);
+  $("addProductForm").addEventListener("submit", addNewProduct);
+  $("adminOrderSearch").addEventListener("input", renderOrdersList);
+  $("txSearch").addEventListener("input", renderTransactionsTable);
+
+  $("saveSettingsBtn").addEventListener("click", async () => {
+    const bhim_upi_id = $("settingUpiId").value.trim();
+    const res = await fetch("/api/owner/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bhim_upi_id }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || "Invalid UPI ID");
+      return;
+    }
+    showToast("BHIM UPI ID saved to database!");
+  });
+
+  $("newProdPhotoFile").addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    const preview = $("newProdPhotoPreview");
+    if (!file) {
+      preview.innerHTML = "";
+      preview.classList.add("hidden");
+      return;
+    }
+    preview.innerHTML = `<img src="${URL.createObjectURL(file)}" alt="Preview" />`;
+    preview.classList.remove("hidden");
+  });
+
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+});

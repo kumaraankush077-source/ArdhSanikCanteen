@@ -1,0 +1,736 @@
+const state = {
+  products: [],
+  categories: [],
+  selectedCategory: "all",
+  searchQuery: "",
+  stockFilter: "all",
+  sortBy: "name",
+  cart: JSON.parse(localStorage.getItem("ardhsanik_cart") || "[]"),
+  storeInfo: {
+    store_name: "ArdhSanik Canteen",
+    owner_name: "Arbind Gupta",
+    handler_name: "Ayush Kumar Gupta",
+    helpline: "9006395087",
+    bhim_upi_id: "9006395087@upi",
+  },
+  customer: null,
+  location: { lat: "", lng: "", label: "" },
+  pendingAction: null,
+};
+
+const $ = (id) => document.getElementById(id);
+
+function showToast(msg) {
+  const toast = $("toast");
+  toast.textContent = msg;
+  toast.classList.remove("hidden");
+  clearTimeout(window.__toastTimer);
+  window.__toastTimer = setTimeout(() => toast.classList.add("hidden"), 2800);
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function formatINR(amount) {
+  return `₹${Number(amount || 0).toFixed(2)}`;
+}
+
+function openModal(id) {
+  $(id).classList.remove("hidden");
+}
+
+function closeModal(id) {
+  $(id).classList.add("hidden");
+}
+
+// ---------------- Customer Login & Location ----------------
+
+async function fetchCustomerStatus() {
+  const res = await fetch("/api/customer/status");
+  if (!res.ok) return;
+  const data = await res.json();
+  if (data.logged_in && data.customer) {
+    state.customer = data.customer;
+    if (data.customer.lat || data.customer.location_label) {
+      state.location = {
+        lat: data.customer.lat || "",
+        lng: data.customer.lng || "",
+        label: data.customer.location_label || "",
+      };
+    }
+  } else {
+    state.customer = null;
+  }
+  updateCustomerUI();
+}
+
+function updateCustomerUI() {
+  const authBtn = $("customerAuthBtn");
+  const logoutBtn = $("customerLogoutBtn");
+  if (state.customer) {
+    authBtn.textContent = `👤 ${state.customer.phone}`;
+    logoutBtn.classList.remove("hidden");
+  } else {
+    authBtn.textContent = "📱 Login with Number";
+    logoutBtn.classList.add("hidden");
+  }
+
+  const locBtn = $("locationBtn");
+  if (state.location.label) {
+    locBtn.textContent = `📍 ${state.location.label.slice(0, 18)}${state.location.label.length > 18 ? "…" : ""}`;
+  } else if (state.location.lat) {
+    locBtn.textContent = `📍 ${state.location.lat}, ${state.location.lng}`;
+  } else {
+    locBtn.textContent = "📍 Set Location";
+  }
+
+  const checkoutLoc = $("checkoutLocationText");
+  if (checkoutLoc) {
+    if (state.location.lat && state.location.lng) {
+      checkoutLoc.textContent = `${state.location.label ? state.location.label + " " : ""}(${state.location.lat}, ${state.location.lng})`;
+      checkoutLoc.style.color = "var(--green-dark)";
+    } else if (state.location.label) {
+      checkoutLoc.textContent = state.location.label;
+      checkoutLoc.style.color = "var(--green-dark)";
+    } else {
+      checkoutLoc.textContent = "No GPS location selected";
+      checkoutLoc.style.color = "var(--text-muted)";
+    }
+  }
+}
+
+function requireCustomerLogin(actionFn) {
+  if (state.customer) {
+    actionFn();
+    return;
+  }
+  state.pendingAction = actionFn;
+  showToast("Please login with your mobile number first to order.");
+  openModal("customerLoginModal");
+}
+
+async function submitCustomerLogin(e) {
+  e.preventDefault();
+  const phone = $("loginPhone").value.trim();
+  const name = $("loginName").value.trim();
+  const res = await fetch("/api/customer/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ phone, name }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    showToast(data.error || "Invalid mobile number");
+    return;
+  }
+  state.customer = data.customer;
+  if (data.customer.lat || data.customer.location_label) {
+    state.location = {
+      lat: data.customer.lat || "",
+      lng: data.customer.lng || "",
+      label: data.customer.location_label || "",
+    };
+  }
+  updateCustomerUI();
+  closeModal("customerLoginModal");
+  showToast(`Logged in as ${data.customer.phone}`);
+
+  if (typeof state.pendingAction === "function") {
+    const fn = state.pendingAction;
+    state.pendingAction = null;
+    fn();
+  }
+}
+
+async function customerLogout() {
+  await fetch("/api/customer/logout", { method: "POST" });
+  state.customer = null;
+  updateCustomerUI();
+  showToast("Logged out");
+}
+
+function detectGpsLocation(onDone) {
+  if (!navigator.geolocation) {
+    showToast("GPS is not supported by your browser. Please enter your area/landmark.");
+    return;
+  }
+  showToast("Detecting your GPS location...");
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      const lat = pos.coords.latitude.toFixed(5);
+      const lng = pos.coords.longitude.toFixed(5);
+      let label = `Lat ${lat}, Lng ${lng}`;
+      try {
+        const resp = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`
+        );
+        if (resp.ok) {
+          const geo = await resp.json();
+          if (geo.display_name) {
+            label = geo.display_name.split(",").slice(0, 3).join(", ").trim();
+          }
+        }
+      } catch (_) {
+        // Keep coordinate fallback
+      }
+      state.location = { lat, lng, label };
+      updateCustomerUI();
+      if (state.customer) {
+        await fetch("/api/customer/location", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lat, lng, location_label: label }),
+        });
+      }
+      if (onDone) onDone();
+      showToast("Delivery location detected!");
+    },
+    () => {
+      showToast("Could not access GPS. Please enter your area/landmark manually.");
+    },
+    { enableHighAccuracy: true, timeout: 8000 }
+  );
+}
+
+// ---------------- Store & Products ----------------
+
+async function fetchStoreInfo() {
+  const res = await fetch("/api/store-info");
+  if (res.ok) {
+    state.storeInfo = await res.json();
+    $("displayUpiId").textContent = state.storeInfo.bhim_upi_id;
+  }
+}
+
+async function fetchProducts() {
+  const params = new URLSearchParams({
+    q: state.searchQuery,
+    category: state.selectedCategory,
+    stock: state.stockFilter,
+    sort: state.sortBy,
+  });
+  const res = await fetch(`/api/products?${params.toString()}`);
+  const data = await res.json();
+  state.products = data.products || [];
+  state.categories = data.categories || [];
+  renderCategories();
+  renderProducts();
+  updateStats();
+}
+
+function updateStats() {
+  $("statTotalProducts").textContent = state.products.length;
+  $("statInStock").textContent = state.products.filter((p) => p.in_stock).length;
+}
+
+function renderCategories() {
+  const container = $("categoryPills");
+  const allBtn = `<button class="pill ${state.selectedCategory === "all" ? "active" : ""}" data-category="all">All Items</button>`;
+  const catBtns = state.categories
+    .map(
+      (cat) =>
+        `<button class="pill ${state.selectedCategory === cat ? "active" : ""}" data-category="${escapeHtml(cat)}">${escapeHtml(cat)}</button>`
+    )
+    .join("");
+  container.innerHTML = allBtn + catBtns;
+
+  container.querySelectorAll(".pill").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.selectedCategory = btn.dataset.category;
+      fetchProducts();
+    });
+  });
+}
+
+function renderProducts() {
+  const grid = $("productGrid");
+  const empty = $("emptyState");
+  const info = $("resultsInfo");
+
+  if (state.products.length === 0) {
+    grid.innerHTML = "";
+    empty.classList.remove("hidden");
+    info.textContent = "Showing 0 products";
+    return;
+  }
+
+  empty.classList.add("hidden");
+  info.textContent = `Showing ${state.products.length} product${state.products.length === 1 ? "" : "s"}${
+    state.searchQuery ? ` for "${state.searchQuery}"` : ""
+  }`;
+
+  grid.innerHTML = state.products
+    .map((p) => {
+      const inCart = state.cart.find((c) => c.product_id === p.id);
+      const outClass = p.in_stock ? "" : "out-of-stock";
+      const stockBadge = p.in_stock
+        ? `<span class="stock-badge in">● In Stock</span>`
+        : `<span class="stock-badge out">✕ Out of Stock</span>`;
+
+      const availabilityBlock = !p.in_stock
+        ? `<div class="availability-note">🕒 ${escapeHtml(p.availability_note || "Restocking soon")}</div>`
+        : p.availability_note && p.availability_note !== "Available now"
+        ? `<div class="availability-note">ℹ️ ${escapeHtml(p.availability_note)}</div>`
+        : "";
+
+      const actionBtn = p.in_stock
+        ? `<button class="btn btn-orange btn-sm" onclick="addToCart(${p.id})">
+             ${inCart ? `Add More (${inCart.qty})` : "+ Add to Cart"}
+           </button>`
+        : `<button class="btn btn-sm" disabled>Unavailable</button>`;
+
+      const visual = p.image_url
+        ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}" class="product-thumb" />`
+        : `<div class="product-emoji">${escapeHtml(p.image_emoji || "🛒")}</div>`;
+
+      return `
+        <article class="product-card ${outClass}">
+          <div>
+            <div class="card-top">
+              ${visual}
+              ${stockBadge}
+            </div>
+            <div class="product-meta">${escapeHtml(p.brand)} • ${escapeHtml(p.category)}</div>
+            <h3 class="product-title">${escapeHtml(p.name)}</h3>
+            <p class="product-desc">${escapeHtml(p.description || "")}</p>
+            ${availabilityBlock}
+          </div>
+          <div class="card-bottom">
+            <div class="price-block">
+              <span class="price">${formatINR(p.rate)}</span>
+              <span class="unit">per ${escapeHtml(p.unit)}</span>
+            </div>
+            ${actionBtn}
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+}
+
+function resetFilters() {
+  state.selectedCategory = "all";
+  state.searchQuery = "";
+  state.stockFilter = "all";
+  state.sortBy = "name";
+  $("searchInput").value = "";
+  $("clearSearchBtn").classList.add("hidden");
+  $("stockFilter").value = "all";
+  $("sortSelect").value = "name";
+  fetchProducts();
+}
+
+// ---------------- Cart ----------------
+
+function saveCart() {
+  localStorage.setItem("ardhsanik_cart", JSON.stringify(state.cart));
+  renderCart();
+  renderProducts();
+}
+
+function addToCart(productId) {
+  requireCustomerLogin(() => {
+    const product = state.products.find((p) => p.id === productId);
+    if (!product || !product.in_stock) {
+      showToast("This item is currently out of stock.");
+      return;
+    }
+    const existing = state.cart.find((c) => c.product_id === productId);
+    if (existing) {
+      existing.qty += 1;
+      existing.rate = product.rate;
+    } else {
+      state.cart.push({
+        product_id: product.id,
+        name: product.name,
+        unit: product.unit,
+        rate: product.rate,
+        qty: 1,
+      });
+    }
+    saveCart();
+    showToast(`Added ${product.name} to basket`);
+  });
+}
+
+function updateCartQty(productId, delta) {
+  const item = state.cart.find((c) => c.product_id === productId);
+  if (!item) return;
+  item.qty += delta;
+  if (item.qty <= 0) {
+    state.cart = state.cart.filter((c) => c.product_id !== productId);
+  }
+  saveCart();
+}
+
+function getCartTotal() {
+  return state.cart.reduce((sum, item) => sum + item.rate * item.qty, 0);
+}
+
+function renderCart() {
+  const totalCount = state.cart.reduce((sum, item) => sum + item.qty, 0);
+  $("cartCount").textContent = totalCount;
+
+  const container = $("cartItemsContainer");
+  const total = getCartTotal();
+  $("cartTotal").textContent = formatINR(total);
+  $("proceedCheckoutBtn").disabled = state.cart.length === 0;
+
+  if (state.cart.length === 0) {
+    container.innerHTML = `<p style="color: var(--text-muted); text-align:center; margin-top:40px;">Your basket is empty. Add fresh groceries to order!</p>`;
+    return;
+  }
+
+  container.innerHTML = state.cart
+    .map(
+      (item) => `
+      <div class="cart-item">
+        <div class="cart-item-info">
+          <h4>${escapeHtml(item.name)}</h4>
+          <small>${formatINR(item.rate)} / ${escapeHtml(item.unit)}</small>
+        </div>
+        <div class="qty-controls">
+          <button class="qty-btn" onclick="updateCartQty(${item.product_id}, -1)">−</button>
+          <strong>${item.qty}</strong>
+          <button class="qty-btn" onclick="updateCartQty(${item.product_id}, 1)">+</button>
+        </div>
+      </div>
+    `
+    )
+    .join("");
+}
+
+function openCartDrawer() {
+  $("cartBackdrop").classList.remove("hidden");
+  $("cartDrawer").classList.remove("hidden");
+}
+
+function closeCartDrawer() {
+  $("cartBackdrop").classList.add("hidden");
+  $("cartDrawer").classList.add("hidden");
+}
+
+// ---------------- BHIM UPI Checkout ----------------
+
+async function openCheckout() {
+  requireCustomerLogin(async () => {
+    closeCartDrawer();
+    if (state.customer) {
+      if (state.customer.name && !$("custName").value) $("custName").value = state.customer.name;
+      $("custPhone").value = state.customer.phone;
+      if (state.customer.address && !$("custAddress").value) $("custAddress").value = state.customer.address;
+    }
+    updateCustomerUI();
+
+    const total = getCartTotal().toFixed(2);
+    $("offlinePayAmount").textContent = formatINR(total);
+    $("bhimPayAmount").textContent = formatINR(total);
+    $("displayUpiId").textContent = state.storeInfo.bhim_upi_id;
+    setOrderMode("offline");
+
+    $("checkoutSummary").innerHTML = `
+      <strong>Order Summary (${state.cart.length} items)</strong><br/>
+      ${state.cart
+        .map((i) => `${escapeHtml(i.name)} × ${i.qty} = <strong>${formatINR(i.rate * i.qty)}</strong>`)
+        .join("<br/>")}
+      <hr style="margin:8px 0; border:none; border-top:1px solid var(--border);" />
+      <strong>Total Amount: ${formatINR(total)}</strong>
+    `;
+
+    const res = await fetch(
+      `/api/bhim-upi-link?amount=${encodeURIComponent(total)}&note=${encodeURIComponent("ArdhSanik Canteen Order")}`
+    );
+    const linkData = await res.json();
+    $("bhimDeepLink").href = linkData.bhim_uri;
+
+    const qrEl = $("bhimQrCode");
+    qrEl.innerHTML = "";
+    if (typeof QRCode !== "undefined") {
+      new QRCode(qrEl, {
+        text: linkData.upi_uri,
+        width: 164,
+        height: 164,
+        colorDark: "#15803d",
+        colorLight: "#ffffff",
+      });
+    } else {
+      qrEl.innerHTML = `<div style="padding:16px; border:1px dashed var(--green); border-radius:8px;">Pay ${formatINR(total)} to <strong>${escapeHtml(linkData.bhim_upi_id)}</strong> in BHIM App</div>`;
+    }
+
+    openModal("checkoutModal");
+  });
+}
+
+function setOrderMode(mode) {
+  const isOffline = mode === "offline";
+  $("modeOfflineBtn").classList.toggle("active", isOffline);
+  $("modeBhimBtn").classList.toggle("active", !isOffline);
+  $("offlinePickupBox").classList.toggle("hidden", !isOffline);
+  $("bhimPayBox").classList.toggle("hidden", isOffline);
+}
+
+function copyUpiId() {
+  navigator.clipboard.writeText(state.storeInfo.bhim_upi_id);
+  showToast("BHIM UPI ID copied!");
+}
+
+async function confirmOfflineOrder() {
+  const customer_name = $("custName").value.trim();
+  const customer_phone = $("custPhone").value.trim();
+  const delivery_address = $("custAddress").value.trim() || "ArdhSanik Canteen — Offline Store Pickup";
+
+  if (!customer_name || !customer_phone) {
+    showToast("Please enter your full name and mobile number.");
+    return;
+  }
+
+  const btn = $("confirmOfflineOrderBtn");
+  btn.disabled = true;
+  btn.textContent = "Booking Order...";
+
+  try {
+    const res = await fetch("/api/orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        customer_name,
+        customer_phone,
+        delivery_address,
+        delivery_lat: state.location.lat,
+        delivery_lng: state.location.lng,
+        location_label: state.location.label,
+        payment_method: "Store Pickup (Pay Offline)",
+        upi_utr: "OFFLINE-STORE-PICKUP",
+        items: state.cart,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || "Could not book order.");
+      if (res.status === 401) openModal("customerLoginModal");
+      return;
+    }
+
+    state.cart = [];
+    saveCart();
+    closeModal("checkoutModal");
+
+    $("receiptBody").innerHTML = `
+      <div style="text-align:center; margin-bottom:14px;">
+        <div style="font-size:2.4rem;">🏪</div>
+        <h3 style="color:var(--green-dark);">Order Booked for Offline Store Pickup!</h3>
+        <p>Booking ID: <strong>${escapeHtml(data.order_code)}</strong></p>
+      </div>
+      <div class="order-mini-summary">
+        <p><strong>Order Mode:</strong> Book Without Payment (Receive at Offline Store)</p>
+        <p><strong>Status:</strong> ${escapeHtml(data.status)}</p>
+        <p><strong>Total Amount (Pay at Store):</strong> ${formatINR(data.total_amount)}</p>
+        <p><strong>Pickup / Note:</strong> ${escapeHtml(data.delivery_address)}</p>
+        ${data.location_label ? `<p><strong>Location:</strong> 📍 ${escapeHtml(data.location_label)}</p>` : ""}
+        <hr style="margin:8px 0; border:none; border-top:1px solid var(--border);" />
+        ${data.items.map((i) => `${escapeHtml(i.name)} × ${i.qty} — ${formatINR(i.line_total)}`).join("<br/>")}
+      </div>
+      <p style="margin-top:12px; font-size:0.85rem; color:var(--text-muted); text-align:center;">
+        Show Booking ID <strong>${escapeHtml(data.order_code)}</strong> at ArdhSanik Canteen. Home delivery is available after visiting the store. Helpline: <strong>9006395087</strong>
+      </p>
+    `;
+    openModal("receiptModal");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "✅ Book Order Without Payment (Store Pickup)";
+  }
+}
+
+async function confirmOrder() {
+  const customer_name = $("custName").value.trim();
+  const customer_phone = $("custPhone").value.trim();
+  const delivery_address = $("custAddress").value.trim();
+  const upi_utr = $("upiUtr").value.trim();
+
+  if (!customer_name || !customer_phone || !delivery_address) {
+    showToast("Please fill in your name, phone, and address.");
+    return;
+  }
+  if (upi_utr.length < 6) {
+    showToast("Enter your BHIM UPI Transaction / UTR Ref No. (min 6 chars).");
+    return;
+  }
+
+  const btn = $("confirmOrderBtn");
+  btn.disabled = true;
+  btn.textContent = "Placing Order...";
+
+  try {
+    const res = await fetch("/api/orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        customer_name,
+        customer_phone,
+        delivery_address,
+        delivery_lat: state.location.lat,
+        delivery_lng: state.location.lng,
+        location_label: state.location.label,
+        payment_method: "BHIM UPI",
+        upi_utr,
+        items: state.cart,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || "Could not place order.");
+      if (res.status === 401) openModal("customerLoginModal");
+      return;
+    }
+
+    state.cart = [];
+    saveCart();
+    $("upiUtr").value = "";
+    closeModal("checkoutModal");
+
+    $("receiptBody").innerHTML = `
+      <div style="text-align:center; margin-bottom:14px;">
+        <div style="font-size:2.4rem;">🎉</div>
+        <h3 style="color:var(--green-dark);">Thank You, ${escapeHtml(data.customer_name)}!</h3>
+        <p>Order ID: <strong>${escapeHtml(data.order_code)}</strong></p>
+      </div>
+      <div class="order-mini-summary">
+        <p><strong>Payment Mode:</strong> BHIM UPI Only</p>
+        <p><strong>BHIM UTR Ref:</strong> ${escapeHtml(data.upi_utr)}</p>
+        <p><strong>Paid To:</strong> ${escapeHtml(data.paid_to_upi)}</p>
+        <p><strong>Total Paid:</strong> ${formatINR(data.total_amount)}</p>
+        <p><strong>Delivery Address:</strong> ${escapeHtml(data.delivery_address)}</p>
+        ${data.location_label ? `<p><strong>Location:</strong> 📍 ${escapeHtml(data.location_label)}</p>` : ""}
+        <hr style="margin:8px 0; border:none; border-top:1px solid var(--border);" />
+        ${data.items.map((i) => `${escapeHtml(i.name)} × ${i.qty} — ${formatINR(i.line_total)}`).join("<br/>")}
+      </div>
+      <p style="margin-top:12px; font-size:0.85rem; color:var(--text-muted); text-align:center;">
+        Need help? Call ArdhSanik Canteen Helpline: <strong>9006395087</strong>
+      </p>
+    `;
+    openModal("receiptModal");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "✅ Confirm Order & Verify BHIM Payment";
+  }
+}
+
+// ---------------- Track Order ----------------
+
+async function searchOrders() {
+  const q = $("trackQuery").value.trim();
+  if (!q) return;
+  const res = await fetch(`/api/orders/track?q=${encodeURIComponent(q)}`);
+  const data = await res.json();
+  const container = $("trackResults");
+  if (!data.orders || data.orders.length === 0) {
+    container.innerHTML = `<p style="color:var(--text-muted);">No orders found for "${escapeHtml(q)}".</p>`;
+    return;
+  }
+  container.innerHTML = data.orders
+    .map(
+      (o) => `
+      <div class="order-card">
+        <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
+          <strong>${escapeHtml(o.order_code)}</strong>
+          <span class="stock-badge in">${escapeHtml(o.status)}</span>
+        </div>
+        <p style="font-size:0.85rem;"><strong>Total:</strong> ${formatINR(o.total_amount)} via ${escapeHtml(o.payment_method)} (UTR: ${escapeHtml(o.upi_utr)})</p>
+        <p style="font-size:0.82rem; color:var(--text-muted);">${o.items.map((i) => `${escapeHtml(i.name)} × ${i.qty}`).join(", ")}</p>
+      </div>
+    `
+    )
+    .join("");
+}
+
+// ---------------- Event Listeners & Init ----------------
+
+document.addEventListener("DOMContentLoaded", () => {
+  fetchStoreInfo();
+  fetchCustomerStatus();
+  fetchProducts();
+  renderCart();
+
+  let searchTimer;
+  $("searchInput").addEventListener("input", (e) => {
+    const val = e.target.value;
+    $("clearSearchBtn").classList.toggle("hidden", !val);
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      state.searchQuery = val.trim();
+      fetchProducts();
+    }, 180);
+  });
+
+  $("clearSearchBtn").addEventListener("click", () => {
+    $("searchInput").value = "";
+    $("clearSearchBtn").classList.add("hidden");
+    state.searchQuery = "";
+    fetchProducts();
+  });
+
+  $("stockFilter").addEventListener("change", (e) => {
+    state.stockFilter = e.target.value;
+    fetchProducts();
+  });
+
+  $("sortSelect").addEventListener("change", (e) => {
+    state.sortBy = e.target.value;
+    fetchProducts();
+  });
+
+  $("customerAuthBtn").addEventListener("click", () => {
+    if (!state.customer) openModal("customerLoginModal");
+  });
+  $("customerLogoutBtn").addEventListener("click", customerLogout);
+  $("customerLoginForm").addEventListener("submit", submitCustomerLogin);
+
+  $("locationBtn").addEventListener("click", () => {
+    $("locLabelInput").value = state.location.label || "";
+    $("modalLocCoords").textContent =
+      state.location.lat && state.location.lng ? `GPS: ${state.location.lat}, ${state.location.lng}` : "";
+    openModal("locationModal");
+  });
+
+  $("modalDetectLocBtn").addEventListener("click", () => {
+    detectGpsLocation(() => {
+      $("locLabelInput").value = state.location.label;
+      $("modalLocCoords").textContent = `GPS: ${state.location.lat}, ${state.location.lng}`;
+    });
+  });
+
+  $("saveLocationBtn").addEventListener("click", async () => {
+    state.location.label = $("locLabelInput").value.trim();
+    updateCustomerUI();
+    if (state.customer) {
+      await fetch("/api/customer/location", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          lat: state.location.lat,
+          lng: state.location.lng,
+          location_label: state.location.label,
+        }),
+      });
+    }
+    closeModal("locationModal");
+    showToast("Delivery location saved!");
+  });
+
+  $("checkoutDetectLocBtn").addEventListener("click", () => detectGpsLocation());
+
+  $("openCartBtn").addEventListener("click", openCartDrawer);
+  $("closeCartBtn").addEventListener("click", closeCartDrawer);
+  $("cartBackdrop").addEventListener("click", closeCartDrawer);
+  $("proceedCheckoutBtn").addEventListener("click", openCheckout);
+  $("confirmOfflineOrderBtn").addEventListener("click", confirmOfflineOrder);
+  $("confirmOrderBtn").addEventListener("click", confirmOrder);
+
+  $("trackOrderBtn").addEventListener("click", () => openModal("trackModal"));
+  $("searchOrderBtn").addEventListener("click", searchOrders);
+});
