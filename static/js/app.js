@@ -137,6 +137,7 @@ async function submitCustomerLogin(e) {
     };
   }
   updateCustomerUI();
+  refreshLastOrderInfo();
   closeModal("customerLoginModal");
   showToast(`Logged in as ${data.customer.phone}`);
 
@@ -150,7 +151,9 @@ async function submitCustomerLogin(e) {
 async function customerLogout() {
   await fetch("/api/customer/logout", { method: "POST" });
   state.customer = null;
+  localStorage.removeItem("ardhsanik_last_order");
   updateCustomerUI();
+  refreshLastOrderInfo();
   showToast("Logged out");
 }
 
@@ -672,28 +675,25 @@ async function refreshLastOrderInfo() {
   const textEl = $("lastOrderInfoText");
   if (!banner || !textEl) return;
 
-  if (state.customer) {
-    try {
-      const res = await fetch(`/api/orders/history?_t=${Date.now()}`, { cache: "no-store" });
-      if (res.ok) {
-        const hist = await res.json();
-        if (hist.orders && hist.orders.length > 0) {
-          const latest = hist.orders[0];
-          textEl.innerHTML = `✅ <strong>Latest Order ID: ${escapeHtml(latest.order_code)}</strong> (${escapeHtml(latest.status)}) • Total Bought on <strong>${escapeHtml(hist.phone)}</strong>: <strong>${hist.total_items_bought} items</strong> (${hist.total_orders} orders)`;
-          banner.classList.remove("hidden");
-          return;
-        }
-      }
-    } catch (_) {}
+  if (!state.customer) {
+    banner.classList.add("hidden");
+    return;
   }
 
-  const saved = JSON.parse(localStorage.getItem("ardhsanik_last_order") || "null");
-  if (saved && saved.order_code) {
-    textEl.innerHTML = `✅ <strong>Your Order ID: ${escapeHtml(saved.order_code)}</strong> (${escapeHtml(saved.status)}) — Amount: <strong>${formatINR(saved.total_amount)}</strong>`;
-    banner.classList.remove("hidden");
-  } else {
-    banner.classList.add("hidden");
-  }
+  try {
+    const res = await fetch(`/api/orders/history?_t=${Date.now()}`, { cache: "no-store" });
+    if (res.ok) {
+      const hist = await res.json();
+      if (hist.orders && hist.orders.length > 0) {
+        const latest = hist.orders[0];
+        textEl.innerHTML = `✅ <strong>Latest Order ID: ${escapeHtml(latest.order_code)}</strong> (${escapeHtml(latest.status)}) • Total Bought on <strong>${escapeHtml(hist.phone)}</strong>: <strong>${hist.total_items_bought} items</strong> (${hist.total_orders} orders)`;
+        banner.classList.remove("hidden");
+        return;
+      }
+    }
+  } catch (_) {}
+
+  banner.classList.add("hidden");
 }
 
 function openMyOrdersModal() {
@@ -765,8 +765,16 @@ async function searchOrders() {
   const res = await fetch(`/api/orders/track?q=${encodeURIComponent(q)}`);
   const data = await res.json();
   const container = $("trackResults");
+  if (!res.ok) {
+    container.innerHTML = `<p style="color:var(--danger);">${escapeHtml(data.error || "Please login first.")}</p>`;
+    if (res.status === 401) {
+      closeModal("trackModal");
+      openModal("customerLoginModal");
+    }
+    return;
+  }
   if (!data.orders || data.orders.length === 0) {
-    container.innerHTML = `<p style="color:var(--text-muted);">No orders found for "${escapeHtml(q)}".</p>`;
+    container.innerHTML = `<p style="color:var(--text-muted);">No orders found for "${escapeHtml(q)}" on your number.</p>`;
     return;
   }
   container.innerHTML = data.orders
@@ -870,9 +878,11 @@ document.addEventListener("DOMContentLoaded", () => {
   $("confirmOrderBtn").addEventListener("click", confirmOrder);
 
   $("myOrdersBtn").addEventListener("click", openMyOrdersModal);
-  $("trackOrderBtn").addEventListener("click", () => openModal("trackModal"));
+  $("trackOrderBtn").addEventListener("click", () => {
+    requireCustomerLogin(() => openModal("trackModal"));
+  });
   $("searchOrderBtn").addEventListener("click", searchOrders);
-  refreshLastOrderInfo();
+  fetchCustomerStatus().then(() => refreshLastOrderInfo());
 
   window.addEventListener("focus", checkProductUpdates);
   document.addEventListener("visibilitychange", () => {

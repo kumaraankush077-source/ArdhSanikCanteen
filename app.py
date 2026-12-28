@@ -973,6 +973,10 @@ def create_order():
 
 @app.route("/api/orders/track", methods=["GET"])
 def track_orders():
+    logged_phone = _normalize_phone(session.get("customer_phone"))
+    if len(logged_phone) != 10:
+        return jsonify({"error": "Please login with your mobile number to view your order details."}), 401
+
     q = (request.args.get("q") or "").strip()
     if not q:
         return jsonify({"orders": []})
@@ -980,10 +984,10 @@ def track_orders():
     rows = conn.execute(
         """
         SELECT * FROM orders
-        WHERE order_code = ? OR customer_phone = ?
+        WHERE customer_phone = ? AND (order_code = ? OR customer_phone = ?)
         ORDER BY id DESC
         """,
-        (q.upper(), q),
+        (logged_phone, q.upper(), _normalize_phone(q) or q),
     ).fetchall()
     conn.close()
     orders = []
@@ -1012,7 +1016,7 @@ def track_orders():
 
 @app.route("/api/orders/history", methods=["GET"])
 def customer_order_history():
-    phone = _normalize_phone(session.get("customer_phone") or request.args.get("phone"))
+    phone = _normalize_phone(session.get("customer_phone"))
     if len(phone) != 10:
         return jsonify({"error": "Please login with your mobile number to view order history."}), 401
 
