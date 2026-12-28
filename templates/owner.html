@@ -78,21 +78,30 @@
             <button class="btn btn-green" id="quickAddProductBtn">➕ Add New Product</button>
             <button class="btn btn-danger" id="removeOutOfStockBtn">🗑️ Remove All Out-of-Stock Products</button>
           </div>
-          <div class="admin-table-wrap">
-            <table class="admin-table">
-              <thead>
-                <tr>
-                  <th>Photo</th>
-                  <th>Product</th>
-                  <th>Category</th>
-                  <th>Rate (₹)</th>
-                  <th>Stock Status</th>
-                  <th>When Available (Owner Note)</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody id="adminProductRows"></tbody>
-            </table>
+          <div class="admin-split-layout">
+            <div class="admin-table-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th>Photo</th>
+                    <th>Product &amp; Unit</th>
+                    <th>Category</th>
+                    <th>Rate (₹)</th>
+                    <th>Stock Status</th>
+                    <th>When Available (Owner Note)</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="adminProductRows"></tbody>
+              </table>
+            </div>
+            <aside class="live-preview-side">
+              <h4>👁️ Live Edited Product</h4>
+              <p class="live-preview-sub">Shows exact updated data as customers see on site</p>
+              <div id="liveEditedPreview" class="live-preview-box">
+                <p style="color:var(--text-muted); font-size:0.85rem;">Edit any product to preview its live updated card here.</p>
+              </div>
+            </aside>
           </div>
         </div>
 

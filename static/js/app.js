@@ -213,8 +213,9 @@ async function fetchProducts() {
     category: state.selectedCategory,
     stock: state.stockFilter,
     sort: state.sortBy,
+    _t: Date.now(),
   });
-  const res = await fetch(`/api/products?${params.toString()}`);
+  const res = await fetch(`/api/products?${params.toString()}`, { cache: "no-store" });
   const data = await res.json();
   state.products = data.products || [];
   state.categories = data.categories || [];
@@ -733,4 +734,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   $("trackOrderBtn").addEventListener("click", () => openModal("trackModal"));
   $("searchOrderBtn").addEventListener("click", searchOrders);
+
+  window.addEventListener("focus", fetchProducts);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) fetchProducts();
+  });
 });

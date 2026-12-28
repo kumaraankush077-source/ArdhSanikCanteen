@@ -60,7 +60,7 @@ async function loadStoreInfo() {
 }
 
 async function loadProducts() {
-  const res = await fetch("/api/products");
+  const res = await fetch(`/api/products?_t=${Date.now()}`, { cache: "no-store" });
   const data = await res.json();
   ownerState.products = data.products || [];
   renderProductsTable();
@@ -187,8 +187,8 @@ function renderProductsTable() {
           </label>
         </td>
         <td>
-          <strong>${escapeHtml(p.name)}</strong><br/>
-          <small style="color:var(--text-muted);">${escapeHtml(p.brand)} • ${escapeHtml(p.unit)}</small>
+          <input type="text" class="inline-input" style="width:155px; margin-bottom:4px; font-weight:600;" id="name-${p.id}" value="${escapeHtml(p.name)}" oninput="scheduleAutoSaveProduct(${p.id})" onchange="saveProductRow(${p.id}, true)" /><br/>
+          <input type="text" class="inline-input" style="width:100px; font-size:0.78rem;" id="unit-${p.id}" value="${escapeHtml(p.unit)}" oninput="scheduleAutoSaveProduct(${p.id})" onchange="saveProductRow(${p.id}, true)" />
         </td>
         <td>${escapeHtml(p.category)}</td>
         <td>
@@ -216,6 +216,39 @@ function renderProductsTable() {
     .join("");
 }
 
+function renderLiveEditedPreview(p) {
+  const box = $("liveEditedPreview");
+  if (!box || !p) return;
+  const visual = p.image_url
+    ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}" class="product-thumb" />`
+    : `<div class="product-emoji">${escapeHtml(p.image_emoji || "🛒")}</div>`;
+  const stockBadge = p.in_stock
+    ? `<span class="stock-badge in">● In Stock</span>`
+    : `<span class="stock-badge out">✕ Out of Stock</span>`;
+  const noteHtml =
+    !p.in_stock || (p.availability_note && p.availability_note !== "Available now")
+      ? `<div class="availability-note">🕒 ${escapeHtml(p.availability_note)}</div>`
+      : "";
+
+  box.innerHTML = `
+    <article class="product-card ${p.in_stock ? "" : "out-of-stock"}" style="margin:0;">
+      <div>
+        <div class="card-top">${visual}${stockBadge}</div>
+        <div class="product-meta">${escapeHtml(p.brand)} • ${escapeHtml(p.category)}</div>
+        <h3 class="product-title">${escapeHtml(p.name)}</h3>
+        ${noteHtml}
+      </div>
+      <div class="card-bottom">
+        <div class="price-block">
+          <span class="price">${formatINR(p.rate)}</span>
+          <span class="unit">per ${escapeHtml(p.unit)}</span>
+        </div>
+        <span class="stock-badge in">Updated ✓</span>
+      </div>
+    </article>
+  `;
+}
+
 const __prodTimers = {};
 function scheduleAutoSaveProduct(id) {
   clearTimeout(__prodTimers[id]);
@@ -228,13 +261,15 @@ async function saveProductRow(id, isAuto = false) {
   const rate = parseFloat(rateEl.value);
   if (isNaN(rate) || rate <= 0) return;
 
+  const name = ($(`name-${id}`)?.value || "").trim();
+  const unit = ($(`unit-${id}`)?.value || "").trim();
   const in_stock = $(`stock-${id}`).value === "true";
   const availability_note = $(`note-${id}`).value.trim();
 
   const res = await fetch(`/api/products/${id}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ rate, in_stock, availability_note }),
+    body: JSON.stringify({ name, unit, rate, in_stock, availability_note }),
   });
   const data = await res.json();
   if (!res.ok) {
@@ -243,6 +278,7 @@ async function saveProductRow(id, isAuto = false) {
   }
   const idx = ownerState.products.findIndex((p) => p.id === id);
   if (idx !== -1) ownerState.products[idx] = data;
+  renderLiveEditedPreview(data);
 
   const badge = $(`prod-saved-${id}`);
   if (badge) badge.textContent = "✓ Saved to DB";

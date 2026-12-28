@@ -1202,6 +1202,40 @@ body {
   line-height: 1.5;
 }
 
+.admin-split-layout {
+  display: grid;
+  grid-template-columns: 1fr 270px;
+  gap: 16px;
+  align-items: start;
+}
+
+.live-preview-side {
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--green);
+  border-radius: 12px;
+  padding: 14px;
+  position: sticky;
+  top: 86px;
+}
+
+.live-preview-side h4 {
+  color: var(--green-dark);
+  margin-bottom: 4px;
+}
+
+.live-preview-sub {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  margin-bottom: 12px;
+}
+
+@media (max-width: 960px) {
+  .admin-split-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 768px) {
   .photo-upload-row,
   .order-edit-grid {
