@@ -554,8 +554,8 @@ def list_products():
     params = []
 
     if q:
-        like_q = f"%{q}%"
-        sql += " AND (name LIKE ? OR brand LIKE ? OR category LIKE ? OR description LIKE ?)"
+        like_q = f"%{q.lower()}%"
+        sql += " AND (LOWER(name) LIKE ? OR LOWER(brand) LIKE ? OR LOWER(category) LIKE ? OR LOWER(description) LIKE ?)"
         params.extend([like_q, like_q, like_q, like_q])
 
     if category and category.lower() != "all":
