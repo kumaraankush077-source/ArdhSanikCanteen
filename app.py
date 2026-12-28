@@ -131,8 +131,12 @@ class _PgConnWrapper:
         return s
 
     def execute(self, sql, params=()):
-        import psycopg2.extras
-        cur = self._conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        if hasattr(self, "_use_psycopg3") and self._use_psycopg3:
+            from psycopg.rows import dict_row
+            cur = self._conn.cursor(row_factory=dict_row)
+        else:
+            import psycopg2.extras
+            cur = self._conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         translated = self._translate(sql)
         is_insert_products = "INSERT INTO products" in translated and "RETURNING id" not in translated
         if is_insert_products:
@@ -157,8 +161,17 @@ class _PgConnWrapper:
 
 def get_db():
     if USE_POSTGRES:
-        import psycopg2
-        return _PgConnWrapper(psycopg2.connect(DATABASE_URL))
+        dsn = DATABASE_URL
+        if IS_VERCEL and "sslmode=" not in dsn:
+            dsn += ("&" if "?" in dsn else "?") + "sslmode=require"
+        try:
+            import psycopg2
+            return _PgConnWrapper(psycopg2.connect(dsn))
+        except ImportError:
+            import psycopg
+            w = _PgConnWrapper(psycopg.connect(dsn))
+            w._use_psycopg3 = True
+            return w
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
@@ -468,6 +481,7 @@ def db_status():
             "is_vercel": IS_VERCEL,
             "persistent": bool(USE_POSTGRES or not IS_VERCEL),
             "matched_env_key": MATCHED_DB_ENV_KEY or None,
+            "init_db_error": INIT_DB_ERROR or None,
         }
     )
 
@@ -1016,7 +1030,11 @@ def bhim_upi_link():
 
 
 # Initialize DB on module import so serverless platforms (e.g. Vercel) work on cold starts
-init_db()
+INIT_DB_ERROR = ""
+try:
+    init_db()
+except Exception as exc:
+    INIT_DB_ERROR = str(exc)
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000, debug=True)
