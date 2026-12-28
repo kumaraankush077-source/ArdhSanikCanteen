@@ -773,42 +773,24 @@ document.addEventListener("DOMContentLoaded", () => {
     showToast("BHIM UPI ID saved to database!");
   });
 
-  $("migrateNeonBtn").addEventListener("click", async () => {
-    const source_url = $("neonSourceUrl").value.trim();
-    const statusEl = $("migrateStatusText");
-    if (!source_url) {
-      showToast("Please paste your Neon postgresql:// URL first.");
-      return;
-    }
-    const btn = $("migrateNeonBtn");
-    btn.disabled = true;
-    btn.textContent = "Importing...";
-    statusEl.textContent = "";
-    try {
-      const res = await fetch("/api/owner/migrate-from-url", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ source_url }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        statusEl.style.color = "var(--danger)";
-        statusEl.textContent = data.error || "Import failed.";
-        showToast(data.error || "Import failed");
-        return;
-      }
-      statusEl.style.color = "var(--green-dark)";
-      statusEl.textContent = `✅ Imported ${data.imported.products} products, ${data.imported.customers} customers, ${data.imported.orders} orders!`;
-      $("neonSourceUrl").value = "";
-      await Promise.all([loadProducts(), loadOrders()]);
-      showToast("Neon data imported successfully!");
-    } catch (err) {
-      statusEl.style.color = "var(--danger)";
-      statusEl.textContent = err.message || "Network error during import.";
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "🚀 Import Data from Neon";
-    }
+  $("exportFullBackupBtn").addEventListener("click", () => {
+    const backup = {
+      exported_at: new Date().toISOString(),
+      store_info: ownerState.storeInfo,
+      products: ownerState.products,
+      orders: ownerState.orders,
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `ArdhSanik_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    $("exportStatusText").textContent = `✅ Downloaded ${ownerState.products.length} products & ${ownerState.orders.length} orders.`;
+    showToast("Full database backup downloaded!");
   });
 
   $("newProdPhotoFile").addEventListener("change", (e) => {
