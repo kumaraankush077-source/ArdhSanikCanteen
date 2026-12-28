@@ -510,9 +510,12 @@ function renderOrdersList() {
             <input type="text" id="ord-note-${o.id}" class="inline-input" style="width:100%;" value="${escapeHtml(o.owner_note || "")}" placeholder="Optional note" oninput="scheduleAutoSaveOrder(${o.id})" onchange="saveOrderEdits(${o.id}, true)" />
           </div>
         </div>
-        <div style="margin-top:10px; display:flex; justify-content:space-between; align-items:center;">
+        <div style="margin-top:10px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
           <small id="ord-saved-${o.id}" style="color:var(--green-dark); font-size:0.78rem;"></small>
-          <button class="btn btn-green btn-sm" onclick="saveOrderEdits(${o.id}, false)">💾 Save Order Changes</button>
+          <div style="display:flex; gap:8px;">
+            <button class="btn btn-green btn-sm" onclick="saveOrderEdits(${o.id}, false)">💾 Save Order Changes</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteOwnerOrder(${o.id}, '${escapeHtml(o.order_code)}')">🗑️ Delete Order</button>
+          </div>
         </div>
       </div>
     `
@@ -577,7 +580,7 @@ function renderTransactionsTable() {
   pill.textContent = `Total: ${formatINR(totalSum)} (${filtered.length} txn${filtered.length === 1 ? "" : "s"})`;
 
   if (!filtered.length) {
-    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:20px;">No transactions found.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:20px;">No transactions found.</td></tr>`;
     return;
   }
 
@@ -603,10 +606,50 @@ function renderTransactionsTable() {
         </td>
         <td><strong style="color:var(--green-dark);">${formatINR(o.total_amount)}</strong></td>
         <td><span class="stock-badge in">${escapeHtml(o.status)}</span></td>
+        <td>
+          <button class="btn btn-danger btn-sm" onclick="deleteOwnerOrder(${o.id}, '${escapeHtml(o.order_code)}')">🗑️ Delete</button>
+        </td>
       </tr>
     `
     )
     .join("");
+}
+
+async function deleteOwnerOrder(orderId, orderCode) {
+  if (!confirm(`Delete order ${orderCode} and its payment transaction from database?`)) return;
+  const res = await fetch(`/api/owner/orders/${orderId}`, { method: "DELETE" });
+  if (!res.ok) {
+    showToast("Could not delete order");
+    return;
+  }
+  ownerState.orders = ownerState.orders.filter((o) => o.id !== orderId);
+  if (ownerState.knownOrderIds) ownerState.knownOrderIds.delete(orderId);
+  renderOrdersList();
+  renderTransactionsTable();
+  showToast(`Deleted ${orderCode} to free storage`);
+}
+
+async function clearCompletedOrders() {
+  if (!confirm("Delete all Delivered and Cancelled orders & transactions to free storage?")) return;
+  const res = await fetch("/api/owner/orders/clear-delivered", { method: "DELETE" });
+  const data = await res.json();
+  if (res.ok) {
+    await loadOrders();
+    showToast(`Cleared ${data.deleted_count} delivered/cancelled order(s)`);
+  }
+}
+
+async function clearAllOrders() {
+  if (!confirm("⚠️ Delete ALL orders and payment transactions permanently to clear storage?")) return;
+  const res = await fetch("/api/owner/orders/clear-all", { method: "DELETE" });
+  const data = await res.json();
+  if (res.ok) {
+    ownerState.orders = [];
+    if (ownerState.knownOrderIds) ownerState.knownOrderIds.clear();
+    renderOrdersList();
+    renderTransactionsTable();
+    showToast(`Cleared ${data.deleted_count} order(s) & transactions`);
+  }
 }
 
 document.addEventListener("DOMContentLoaded", () => {

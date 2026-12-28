@@ -1146,6 +1146,42 @@ def update_order_details(order_id):
     )
 
 
+@app.route("/api/owner/orders/<int:order_id>", methods=["DELETE"])
+@owner_required
+def delete_owner_order(order_id):
+    conn = get_db()
+    cur = conn.execute("DELETE FROM orders WHERE id = ?", (order_id,))
+    conn.commit()
+    conn.close()
+    if cur.rowcount == 0:
+        return jsonify({"error": "Order not found."}), 404
+    return jsonify({"ok": True, "deleted_id": order_id})
+
+
+@app.route("/api/owner/orders/clear-delivered", methods=["DELETE"])
+@owner_required
+def clear_delivered_orders():
+    conn = get_db()
+    cur = conn.execute(
+        "DELETE FROM orders WHERE status IN ('Delivered', 'Cancelled')"
+    )
+    conn.commit()
+    deleted_count = cur.rowcount
+    conn.close()
+    return jsonify({"ok": True, "deleted_count": deleted_count})
+
+
+@app.route("/api/owner/orders/clear-all", methods=["DELETE"])
+@owner_required
+def clear_all_orders():
+    conn = get_db()
+    cur = conn.execute("DELETE FROM orders")
+    conn.commit()
+    deleted_count = cur.rowcount
+    conn.close()
+    return jsonify({"ok": True, "deleted_count": deleted_count})
+
+
 @app.route("/api/bhim-upi-link", methods=["GET"])
 def bhim_upi_link():
     amount = request.args.get("amount", "0")
