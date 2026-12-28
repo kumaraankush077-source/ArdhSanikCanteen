@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import shutil
@@ -14,6 +15,10 @@ from seed_data import KAGGLE_GROCERY_SEED
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 BUNDLED_DB_PATH = os.path.join(BASE_DIR, "canteen.db")
 IS_VERCEL = bool(os.environ.get("VERCEL")) or not os.access(BASE_DIR, os.W_OK)
+DATABASE_URL = (os.environ.get("POSTGRES_URL") or os.environ.get("DATABASE_URL") or "").strip()
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://"):]
+USE_POSTGRES = bool(DATABASE_URL)
 
 if IS_VERCEL:
     DB_PATH = "/tmp/canteen.db"
@@ -54,14 +59,83 @@ STORE_DEFAULTS = {
 }
 
 
+class _PgCursorWrapper:
+    def __init__(self, cur):
+        self._cur = cur
+        self.lastrowid = None
+
+    @property
+    def rowcount(self):
+        return self._cur.rowcount
+
+    def fetchone(self):
+        row = self._cur.fetchone()
+        if row is not None and isinstance(row, dict) and len(row) == 1:
+            return _SingleOrDictRow(row)
+        return row
+
+    def fetchall(self):
+        return self._cur.fetchall()
+
+
+class _SingleOrDictRow(dict):
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return list(self.values())[key]
+        return super().__getitem__(key)
+
+
+class _PgConnWrapper:
+    def __init__(self, conn):
+        self._conn = conn
+
+    def _translate(self, sql):
+        s = sql.replace("?", "%s")
+        s = s.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
+        if "INSERT OR IGNORE INTO settings" in s:
+            s = s.replace("INSERT OR IGNORE INTO settings", "INSERT INTO settings")
+            s = s.rstrip().rstrip(";") + " ON CONFLICT (key) DO NOTHING"
+        elif "INSERT OR REPLACE INTO settings" in s:
+            s = s.replace("INSERT OR REPLACE INTO settings", "INSERT INTO settings")
+            s = s.rstrip().rstrip(";") + " ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"
+        return s
+
+    def execute(self, sql, params=()):
+        import psycopg2.extras
+        cur = self._conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        translated = self._translate(sql)
+        is_insert_products = "INSERT INTO products" in translated and "RETURNING id" not in translated
+        if is_insert_products:
+            translated = translated.rstrip().rstrip(";") + " RETURNING id"
+        cur.execute(translated, params)
+        wrapped = _PgCursorWrapper(cur)
+        if is_insert_products:
+            row = cur.fetchone()
+            if row:
+                wrapped.lastrowid = row["id"]
+        return wrapped
+
+    def cursor(self):
+        return self
+
+    def commit(self):
+        self._conn.commit()
+
+    def close(self):
+        self._conn.close()
+
+
 def get_db():
+    if USE_POSTGRES:
+        import psycopg2
+        return _PgConnWrapper(psycopg2.connect(DATABASE_URL))
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
 
 
 def init_db():
-    if IS_VERCEL and not os.path.exists(DB_PATH) and os.path.exists(BUNDLED_DB_PATH):
+    if not USE_POSTGRES and IS_VERCEL and not os.path.exists(DB_PATH) and os.path.exists(BUNDLED_DB_PATH):
         shutil.copy2(BUNDLED_DB_PATH, DB_PATH)
 
     conn = get_db()
@@ -125,20 +199,21 @@ def init_db():
         """
     )
 
-    # Safe column migrations for existing databases
-    prod_cols = {r[1] for r in cur.execute("PRAGMA table_info(products)").fetchall()}
-    if "image_url" not in prod_cols:
-        cur.execute("ALTER TABLE products ADD COLUMN image_url TEXT NOT NULL DEFAULT ''")
+    if not USE_POSTGRES:
+        # Safe column migrations for existing SQLite databases
+        prod_cols = {r[1] for r in cur.execute("PRAGMA table_info(products)").fetchall()}
+        if "image_url" not in prod_cols:
+            cur.execute("ALTER TABLE products ADD COLUMN image_url TEXT NOT NULL DEFAULT ''")
 
-    ord_cols = {r[1] for r in cur.execute("PRAGMA table_info(orders)").fetchall()}
-    if "owner_note" not in ord_cols:
-        cur.execute("ALTER TABLE orders ADD COLUMN owner_note TEXT NOT NULL DEFAULT ''")
-    if "delivery_lat" not in ord_cols:
-        cur.execute("ALTER TABLE orders ADD COLUMN delivery_lat TEXT NOT NULL DEFAULT ''")
-    if "delivery_lng" not in ord_cols:
-        cur.execute("ALTER TABLE orders ADD COLUMN delivery_lng TEXT NOT NULL DEFAULT ''")
-    if "location_label" not in ord_cols:
-        cur.execute("ALTER TABLE orders ADD COLUMN location_label TEXT NOT NULL DEFAULT ''")
+        ord_cols = {r[1] for r in cur.execute("PRAGMA table_info(orders)").fetchall()}
+        if "owner_note" not in ord_cols:
+            cur.execute("ALTER TABLE orders ADD COLUMN owner_note TEXT NOT NULL DEFAULT ''")
+        if "delivery_lat" not in ord_cols:
+            cur.execute("ALTER TABLE orders ADD COLUMN delivery_lat TEXT NOT NULL DEFAULT ''")
+        if "delivery_lng" not in ord_cols:
+            cur.execute("ALTER TABLE orders ADD COLUMN delivery_lng TEXT NOT NULL DEFAULT ''")
+        if "location_label" not in ord_cols:
+            cur.execute("ALTER TABLE orders ADD COLUMN location_label TEXT NOT NULL DEFAULT ''")
 
     cur.execute(
         """
@@ -454,6 +529,12 @@ def upload_product_photo():
     ext = os.path.splitext(file.filename)[1].lower()
     if ext not in ALLOWED_IMAGE_EXTS:
         return jsonify({"error": "Only PNG, JPG, JPEG, WEBP, or GIF images are allowed."}), 400
+
+    if IS_VERCEL or USE_POSTGRES:
+        raw_bytes = file.read()
+        mime = file.mimetype or "image/jpeg"
+        b64 = base64.b64encode(raw_bytes).decode("ascii")
+        return jsonify({"image_url": f"data:{mime};base64,{b64}"}), 201
 
     safe_name = secure_filename(os.path.splitext(file.filename)[0])[:40] or "product"
     filename = f"{safe_name}_{uuid.uuid4().hex[:8]}{ext}"
