@@ -485,7 +485,7 @@ async function openCheckout() {
       `/api/bhim-upi-link?amount=${encodeURIComponent(total)}&note=${encodeURIComponent("ArdhSanik Canteen Order")}`
     );
     const linkData = await res.json();
-    $("bhimDeepLink").href = linkData.bhim_uri;
+    $("bhimDeepLink").href = linkData.upi_uri || linkData.bhim_uri;
 
     const qrEl = $("bhimQrCode");
     qrEl.innerHTML = "";
@@ -639,8 +639,8 @@ async function confirmOrder() {
         <p>Order ID: <strong>${escapeHtml(data.order_code)}</strong></p>
       </div>
       <div class="order-mini-summary">
-        <p><strong>Payment Mode:</strong> BHIM UPI Only</p>
-        <p><strong>BHIM UTR Ref:</strong> ${escapeHtml(data.upi_utr)}</p>
+        <p><strong>Payment Mode:</strong> ${escapeHtml(data.payment_method)}</p>
+        <p><strong>UPI UTR Ref:</strong> ${escapeHtml(data.upi_utr)}</p>
         <p><strong>Paid To:</strong> ${escapeHtml(data.paid_to_upi)}</p>
         <p><strong>Total Paid:</strong> ${formatINR(data.total_amount)}</p>
         <p><strong>Delivery Address:</strong> ${escapeHtml(data.delivery_address)}</p>
@@ -653,9 +653,11 @@ async function confirmOrder() {
       </p>
     `;
     openModal("receiptModal");
+  } catch (err) {
+    showToast(err.message || "Network error while placing order. Please try again.");
   } finally {
     btn.disabled = false;
-    btn.textContent = "✅ Confirm Order & Verify BHIM Payment";
+    btn.textContent = "✅ Submit Order & UPI Payment Details";
   }
 }
 

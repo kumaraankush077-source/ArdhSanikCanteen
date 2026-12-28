@@ -795,15 +795,27 @@ def delete_out_of_stock():
 
 @app.route("/api/orders", methods=["POST"])
 def create_order():
-    logged_phone = session.get("customer_phone")
-    if not logged_phone:
-        return jsonify(
-            {"error": "Please login with your mobile number before placing an order."}
-        ), 401
-
     data = request.get_json(silent=True) or {}
     customer_name = str(data.get("customer_name", "")).strip()
-    customer_phone = _normalize_phone(data.get("customer_phone")) or logged_phone
+    customer_phone = _normalize_phone(data.get("customer_phone")) or _normalize_phone(session.get("customer_phone"))
+    if len(customer_phone) != 10:
+        return jsonify(
+            {"error": "Please enter a valid 10-digit mobile number to place an order."}
+        ), 400
+
+    # Ensure customer record & session exist if user submitted a valid 10-digit phone
+    logged_phone = session.get("customer_phone") or customer_phone
+    session["customer_phone"] = logged_phone
+    conn_cust = get_db()
+    if not conn_cust.execute("SELECT 1 FROM customers WHERE phone = ?", (logged_phone,)).fetchone():
+        now_c = datetime.now().isoformat(timespec="seconds")
+        conn_cust.execute(
+            "INSERT INTO customers (phone, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
+            (logged_phone, customer_name, now_c, now_c),
+        )
+        conn_cust.commit()
+    conn_cust.close()
+
     delivery_address = str(data.get("delivery_address", "")).strip()
     delivery_lat = str(data.get("delivery_lat", "")).strip()
     delivery_lng = str(data.get("delivery_lng", "")).strip()
