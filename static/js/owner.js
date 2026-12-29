@@ -1034,19 +1034,22 @@ document.addEventListener("DOMContentLoaded", () => {
       switchTab(btn.dataset.tab);
       if (btn.dataset.tab === "ownerOrders") {
         dismissNewOrderAlert();
+      } else if (btn.dataset.tab === "stockCount" || btn.dataset.tab === "manageProducts") {
+        loadProducts();
       }
     });
   });
 
   $("refreshOrdersBtn").addEventListener("click", async () => {
-    await loadOrders();
-    showToast("Orders refreshed!");
+    await Promise.all([loadOrders(), loadProducts()]);
+    showToast("Orders & Stock refreshed!");
   });
 
-  // Auto-refresh orders every 30s when owner is logged in (keeps DB quota low)
+  // Auto-refresh orders & stock counts every 30s when owner is logged in
   setInterval(() => {
     if (!document.hidden && !$("ownerDashboardView").classList.contains("hidden")) {
       loadOrders();
+      loadProducts();
     }
   }, 30000);
 });
