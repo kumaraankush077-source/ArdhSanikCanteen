@@ -84,6 +84,7 @@ async function loadProducts() {
   const data = await res.json();
   ownerState.products = data.products || [];
   renderProductsTable();
+  renderStockCountTable();
 }
 
 function playOrderChime() {
@@ -311,6 +312,92 @@ function renderProductsTable() {
     .join("");
 }
 
+function renderStockCountTable() {
+  const tbody = $("stockCountRows");
+  const pill = $("stockCountSummaryPill");
+  if (!tbody) return;
+
+  const filter = ($("stockSearch")?.value || "").toLowerCase();
+  const sorted = [...ownerState.products]
+    .filter(
+      (p) =>
+        p.name.toLowerCase().includes(filter) ||
+        p.category.toLowerCase().includes(filter) ||
+        p.brand.toLowerCase().includes(filter)
+    )
+    .sort((a, b) => {
+      const qa = Number(a.stock_qty ?? (a.in_stock ? 20 : 0));
+      const qb = Number(b.stock_qty ?? (b.in_stock ? 20 : 0));
+      if (qa !== qb) return qa - qb;
+      return a.name.localeCompare(b.name);
+    });
+
+  const total = ownerState.products.length;
+  const outCnt = ownerState.products.filter((p) => !p.in_stock || Number(p.stock_qty ?? 0) === 0).length;
+  const lowCnt = ownerState.products.filter((p) => {
+    const q = Number(p.stock_qty ?? 0);
+    return p.in_stock && q > 0 && q <= 5;
+  }).length;
+  if (pill) {
+    pill.textContent = `Total: ${total} | Out of Stock: ${outCnt} | Low Stock (≤5): ${lowCnt}`;
+  }
+
+  tbody.innerHTML = sorted
+    .map((p) => {
+      const qty = Number(p.stock_qty ?? (p.in_stock ? 20 : 0));
+      const rowBg = qty === 0 ? "background:#fef2f2;" : qty <= 5 ? "background:#fff7ed;" : "";
+      const statusHtml =
+        qty === 0 || !p.in_stock
+          ? `<span class="stock-badge out">Out of Stock (0)</span>`
+          : qty <= 5
+          ? `<span class="stock-badge" style="background:#ffedd5;color:#c2410c;border:1px solid #fed7aa;">Low Stock (${qty})</span>`
+          : `<span class="stock-badge in">In Stock (${qty})</span>`;
+      const thumb = p.image_url
+        ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}" class="admin-thumb" />`
+        : `<span style="font-size:1.3rem;">${escapeHtml(p.image_emoji || "🛒")}</span>`;
+
+      return `
+        <tr style="${rowBg}">
+          <td>${thumb}</td>
+          <td><strong>${escapeHtml(p.name)}</strong><br/><small style="color:var(--text-muted);">${escapeHtml(p.unit)}</small></td>
+          <td>${escapeHtml(p.category)}</td>
+          <td>
+            <input type="number" step="1" min="0" class="inline-input" style="width:82px; font-weight:700;" id="sc-qty-${p.id}" value="${qty}" onchange="updateStockCount(${p.id}, this.value)" />
+          </td>
+          <td>${statusHtml}</td>
+          <td>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline-green btn-sm" onclick="updateStockCount(${p.id}, ${qty + 10})">+10</button>
+              <button type="button" class="btn btn-green btn-sm" onclick="updateStockCount(${p.id}, ${qty + 20})">+20</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    })
+    .join("");
+}
+
+async function updateStockCount(productId, newQtyRaw) {
+  const stock_qty = Math.max(0, parseInt(newQtyRaw, 10) || 0);
+  const in_stock = stock_qty > 0;
+  const availability_note = in_stock ? "Available now" : "Currently out of stock";
+  const res = await fetch(`/api/products/${productId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ stock_qty, in_stock, availability_note }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    showToast(data.error || "Could not update stock count");
+    return;
+  }
+  const idx = ownerState.products.findIndex((p) => p.id === productId);
+  if (idx !== -1) ownerState.products[idx] = data;
+  renderProductsTable();
+  renderStockCountTable();
+  showToast(`${data.name}: Stock Count updated to ${data.stock_qty}`);
+}
+
 function renderLiveEditedPreview(p) {
   const box = $("liveEditedPreview");
   if (!box || !p) return;
@@ -396,6 +483,7 @@ async function saveProductRow(id, isAuto = false) {
   const stockSel = $(`stock-${id}`);
   if (stockSel) stockSel.value = data.in_stock ? "true" : "false";
   renderLiveEditedPreview(data);
+  renderStockCountTable();
 
   const badge = $(`prod-saved-${id}`);
   if (badge) badge.textContent = "✓ Saved to DB";
@@ -873,6 +961,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   $("adminSearch").addEventListener("input", renderProductsTable);
+  $("stockSearch").addEventListener("input", renderStockCountTable);
   $("quickAddProductBtn").addEventListener("click", () => switchTab("addProduct"));
   $("removeOutOfStockBtn").addEventListener("click", removeAllOutOfStock);
   $("addProductForm").addEventListener("submit", addNewProduct);
