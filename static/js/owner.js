@@ -878,7 +878,8 @@ function printOrderBill(orderId) {
   <div class="total-box">Grand Total: ${formatINR(o.total_amount)}</div>
   ${o.owner_note ? `<p style="font-size:13px;"><strong>Note:</strong> ${escapeHtml(o.owner_note)}</p>` : ""}
   <div class="ftr">
-    Thank you for shopping at ArdhSanik Canteen! सेवा • सम्मान • विश्वास
+    Thank you for shopping at ArdhSanik Canteen! सेवा • सम्मान • विश्वास<br/>
+    <strong style="color:#15803d;">https://ardhsanikcanteen.vercel.app/</strong>
   </div>
 </body>
 </html>`;
