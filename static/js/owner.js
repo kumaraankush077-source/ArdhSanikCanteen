@@ -104,7 +104,7 @@ function playOrderChime() {
       osc.start(ctx.currentTime + idx * 0.14);
       osc.stop(ctx.currentTime + idx * 0.14 + 0.26);
     });
-  } catch (_) {}
+  } catch (_) { }
 }
 
 function dismissNewOrderAlert() {
@@ -237,12 +237,7 @@ function renderProductsTable() {
         p.category.toLowerCase().includes(filter) ||
         p.brand.toLowerCase().includes(filter)
     )
-    .sort((a, b) => {
-      const qa = Number(a.stock_qty ?? (a.in_stock ? 20 : 0));
-      const qb = Number(b.stock_qty ?? (b.in_stock ? 20 : 0));
-      if (qa !== qb) return qa - qb;
-      return a.name.localeCompare(b.name);
-    });
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 
   const outCnt = ownerState.products.filter((p) => !p.in_stock || Number(p.stock_qty ?? 0) === 0).length;
   const lowCnt = ownerState.products.filter((p) => {
@@ -262,10 +257,9 @@ function renderProductsTable() {
         return `
       <tr style="${rowBg}">
         <td>
-          ${
-            p.image_url
-              ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}" class="admin-thumb" />`
-              : `<div style="font-size:1.4rem; margin-bottom:4px;">${escapeHtml(p.image_emoji || "🛒")}</div>`
+          ${p.image_url
+            ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}" class="admin-thumb" />`
+            : `<div style="font-size:1.4rem; margin-bottom:4px;">${escapeHtml(p.image_emoji || "🛒")}</div>`
           }
           <label class="upload-mini-label">
             📷 Photo
@@ -325,12 +319,7 @@ function renderStockCountTable() {
         p.category.toLowerCase().includes(filter) ||
         p.brand.toLowerCase().includes(filter)
     )
-    .sort((a, b) => {
-      const qa = Number(a.stock_qty ?? (a.in_stock ? 20 : 0));
-      const qb = Number(b.stock_qty ?? (b.in_stock ? 20 : 0));
-      if (qa !== qb) return qa - qb;
-      return a.name.localeCompare(b.name);
-    });
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 
   const total = ownerState.products.length;
   const outCnt = ownerState.products.filter((p) => !p.in_stock || Number(p.stock_qty ?? 0) === 0).length;
@@ -350,8 +339,8 @@ function renderStockCountTable() {
         qty === 0 || !p.in_stock
           ? `<span class="stock-badge out">Out of Stock (0)</span>`
           : qty <= 5
-          ? `<span class="stock-badge" style="background:#ffedd5;color:#c2410c;border:1px solid #fed7aa;">Low Stock (${qty})</span>`
-          : `<span class="stock-badge in">In Stock (${qty})</span>`;
+            ? `<span class="stock-badge" style="background:#ffedd5;color:#c2410c;border:1px solid #fed7aa;">Low Stock (${qty})</span>`
+            : `<span class="stock-badge in">In Stock (${qty})</span>`;
       const thumb = p.image_url
         ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}" class="admin-thumb" />`
         : `<span style="font-size:1.3rem;">${escapeHtml(p.image_emoji || "🛒")}</span>`;
@@ -557,9 +546,8 @@ async function addNewProduct(e) {
 function formatLocationHtml(o) {
   if (o.delivery_lat && o.delivery_lng) {
     const mapsUrl = `https://www.google.com/maps?q=${encodeURIComponent(o.delivery_lat)},${encodeURIComponent(o.delivery_lng)}`;
-    return `<a href="${mapsUrl}" target="_blank" rel="noopener" style="color:var(--orange-dark); font-weight:600;">📍 View on Map (${escapeHtml(o.delivery_lat)}, ${escapeHtml(o.delivery_lng)})</a>${
-      o.location_label ? ` — ${escapeHtml(o.location_label)}` : ""
-    }`;
+    return `<a href="${mapsUrl}" target="_blank" rel="noopener" style="color:var(--orange-dark); font-weight:600;">📍 View on Map (${escapeHtml(o.delivery_lat)}, ${escapeHtml(o.delivery_lng)})</a>${o.location_label ? ` — ${escapeHtml(o.location_label)}` : ""
+      }`;
   }
   return o.location_label ? `📍 ${escapeHtml(o.location_label)}` : "📍 Not shared";
 }
@@ -569,12 +557,12 @@ function renderOrdersList() {
   const q = ($("adminOrderSearch").value || "").trim().toLowerCase();
   const filtered = q
     ? ownerState.orders.filter(
-        (o) =>
-          o.order_code.toLowerCase().includes(q) ||
-          o.customer_name.toLowerCase().includes(q) ||
-          o.customer_phone.toLowerCase().includes(q) ||
-          o.upi_utr.toLowerCase().includes(q)
-      )
+      (o) =>
+        o.order_code.toLowerCase().includes(q) ||
+        o.customer_name.toLowerCase().includes(q) ||
+        o.customer_phone.toLowerCase().includes(q) ||
+        o.upi_utr.toLowerCase().includes(q)
+    )
     : ownerState.orders;
 
   if (!filtered.length) {
@@ -601,8 +589,8 @@ function renderOrdersList() {
             <label>Order Status</label>
             <select id="ord-status-${o.id}" class="inline-input" style="width:100%;" onchange="saveOrderEdits(${o.id}, true)">
               ${["Confirmed (UPI)", "Confirmed (COD)", "Booked (Offline Store Pickup)", "Ready for Store Pickup", "Confirmed (BHIM UPI)", "Packed", "Out for Delivery", "Delivered", "Cancelled"]
-                .map((st) => `<option value="${st}" ${o.status === st ? "selected" : ""}>${st}</option>`)
-                .join("")}
+          .map((st) => `<option value="${st}" ${o.status === st ? "selected" : ""}>${st}</option>`)
+          .join("")}
             </select>
           </div>
           <div class="form-group" style="margin:0;">
@@ -686,12 +674,12 @@ function renderTransactionsTable() {
 
   const filtered = q
     ? ownerState.orders.filter(
-        (o) =>
-          o.upi_utr.toLowerCase().includes(q) ||
-          o.order_code.toLowerCase().includes(q) ||
-          o.customer_phone.toLowerCase().includes(q) ||
-          o.customer_name.toLowerCase().includes(q)
-      )
+      (o) =>
+        o.upi_utr.toLowerCase().includes(q) ||
+        o.order_code.toLowerCase().includes(q) ||
+        o.customer_phone.toLowerCase().includes(q) ||
+        o.customer_name.toLowerCase().includes(q)
+    )
     : ownerState.orders;
 
   const totalSum = filtered.reduce((s, o) => s + Number(o.total_amount || 0), 0);
