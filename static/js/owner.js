@@ -319,7 +319,12 @@ function renderStockCountTable() {
         p.category.toLowerCase().includes(filter) ||
         p.brand.toLowerCase().includes(filter)
     )
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+    .sort((a, b) => {
+      const qa = Number(a.stock_qty ?? (a.in_stock ? 20 : 0));
+      const qb = Number(b.stock_qty ?? (b.in_stock ? 20 : 0));
+      if (qa !== qb) return qa - qb;
+      return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+    });
 
   const total = ownerState.products.length;
   const outCnt = ownerState.products.filter((p) => !p.in_stock || Number(p.stock_qty ?? 0) === 0).length;
