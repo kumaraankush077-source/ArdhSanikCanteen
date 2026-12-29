@@ -582,7 +582,9 @@ async function confirmOfflineOrder() {
       <p style="margin-top:12px; font-size:0.85rem; color:var(--text-muted); text-align:center;">
         Your order details have been sent to ArdhSanik Canteen. Helpline: <strong>9006395087</strong>
       </p>
+      <button type="button" class="btn btn-outline-green btn-full" style="margin-top:10px;" onclick="printLastReceiptBill()">🖨️ Print Bill</button>
     `;
+    window.__lastReceiptOrder = data;
     openModal("receiptModal");
   } finally {
     btn.disabled = false;
@@ -658,7 +660,9 @@ async function confirmOrder() {
       <p style="margin-top:12px; font-size:0.85rem; color:var(--text-muted); text-align:center;">
         Need help? Call ArdhSanik Canteen Helpline: <strong>9006395087</strong>
       </p>
+      <button type="button" class="btn btn-outline-green btn-full" style="margin-top:10px;" onclick="printLastReceiptBill()">🖨️ Print Bill</button>
     `;
+    window.__lastReceiptOrder = data;
     openModal("receiptModal");
   } catch (err) {
     showToast(err.message || "Network error while placing order. Please try again.");
@@ -737,6 +741,8 @@ function openMyOrdersModal() {
         return;
       }
 
+      window.__customerOrdersMap = {};
+      data.orders.forEach((o) => { window.__customerOrdersMap[o.order_code] = o; });
       listEl.innerHTML = data.orders
         .map(
           (o) => `
@@ -752,6 +758,9 @@ function openMyOrdersModal() {
             <p style="font-size:0.82rem; color:var(--text-muted);"><strong>Address:</strong> ${escapeHtml(o.delivery_address)}</p>
             ${o.owner_note ? `<p style="font-size:0.82rem; color:var(--green-dark);"><strong>Owner Note:</strong> ${escapeHtml(o.owner_note)}</p>` : ""}
             <p style="font-size:0.82rem; margin-top:4px;"><strong>Products:</strong> ${o.items.map((i) => `${escapeHtml(i.name)} × ${i.qty} (${formatINR(i.line_total)})`).join(", ")}</p>
+            <div style="margin-top:8px; text-align:right;">
+              <button type="button" class="btn btn-outline-green btn-sm" onclick="printCustomerOrderByCode('${escapeHtml(o.order_code)}')">🖨️ Print Bill</button>
+            </div>
           </div>
         `
         )
@@ -782,6 +791,8 @@ async function searchOrders() {
     container.innerHTML = `<p style="color:var(--text-muted);">No orders found for "${escapeHtml(q)}" on your number.</p>`;
     return;
   }
+  window.__customerOrdersMap = window.__customerOrdersMap || {};
+  data.orders.forEach((o) => { window.__customerOrdersMap[o.order_code] = o; });
   container.innerHTML = data.orders
     .map(
       (o) => `
@@ -793,10 +804,102 @@ async function searchOrders() {
         <p style="font-size:0.85rem;"><strong>Total:</strong> ${formatINR(o.total_amount)} via ${escapeHtml(o.payment_method)} (UTR: ${escapeHtml(o.upi_utr)})</p>
         ${o.owner_note ? `<p style="font-size:0.82rem; color:var(--green-dark);"><strong>Owner Note:</strong> ${escapeHtml(o.owner_note)}</p>` : ""}
         <p style="font-size:0.82rem; color:var(--text-muted);">${o.items.map((i) => `${escapeHtml(i.name)} × ${i.qty}`).join(", ")}</p>
+        <div style="margin-top:8px; text-align:right;">
+          <button type="button" class="btn btn-outline-green btn-sm" onclick="printCustomerOrderByCode('${escapeHtml(o.order_code)}')">🖨️ Print Bill</button>
+        </div>
       </div>
     `
     )
     .join("");
+}
+
+function printLastReceiptBill() {
+  if (window.__lastReceiptOrder) printCustomerBill(window.__lastReceiptOrder);
+}
+
+function printCustomerOrderByCode(code) {
+  const o = (window.__customerOrdersMap || {})[code];
+  if (o) printCustomerBill(o);
+}
+
+function printCustomerBill(o) {
+  const rowsHtml = o.items
+    .map(
+      (i, idx) => `
+      <tr>
+        <td>${idx + 1}</td>
+        <td>${escapeHtml(i.name)} (${escapeHtml(i.unit || "")})</td>
+        <td style="text-align:right;">${formatINR(i.rate)}</td>
+        <td style="text-align:center;">${i.qty}</td>
+        <td style="text-align:right;"><strong>${formatINR(i.line_total)}</strong></td>
+      </tr>`
+    )
+    .join("");
+  const win = window.open("", "_blank", "width=760,height=860");
+  if (!win) {
+    showToast("Please allow popups to print your bill.");
+    return;
+  }
+  win.document.write(`<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>Bill - ${escapeHtml(o.order_code)} | ArdhSanik Canteen</title>
+  <style>
+    body { font-family: Arial, sans-serif; color: #1e293b; padding: 24px; max-width: 720px; margin: 0 auto; }
+    .hdr { text-align: center; border-bottom: 2px solid #f97316; padding-bottom: 12px; margin-bottom: 16px; }
+    .hdr h1 { margin: 0; color: #15803d; font-size: 24px; }
+    .hdr p { margin: 4px 0; font-size: 13px; color: #475569; }
+    .meta { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 16px; font-size: 13px; background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid #e2e8f0; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 13px; }
+    th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
+    th { background: #f0fdf4; color: #15803d; }
+    .total-box { text-align: right; font-size: 18px; font-weight: bold; color: #15803d; margin-bottom: 18px; }
+    .ftr { text-align: center; font-size: 12px; color: #64748b; border-top: 1px dashed #cbd5e1; padding-top: 10px; }
+    .no-print { margin-bottom: 14px; text-align: right; }
+    @media print { .no-print { display: none; } body { padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="no-print">
+    <button onclick="window.print()" style="background:#f97316;color:#fff;border:none;padding:8px 16px;border-radius:6px;font-weight:bold;cursor:pointer;">🖨️ Print Bill</button>
+  </div>
+  <div class="hdr">
+    <h1>ArdhSanik Canteen</h1>
+    <p>Owner: Arbind Gupta • Handler: Ayush Kumar Gupta • Helpline: 9006395087</p>
+    <p>UPI ID: ${escapeHtml(state.storeInfo.bhim_upi_id || "Q012190686@ybl")}</p>
+  </div>
+  <div class="meta">
+    <div>
+      <strong>Bill / Order ID:</strong> ${escapeHtml(o.order_code)}<br/>
+      <strong>Date:</strong> ${escapeHtml(o.created_at)}<br/>
+      <strong>Status:</strong> ${escapeHtml(o.status)}
+    </div>
+    <div>
+      <strong>Customer:</strong> ${escapeHtml(o.customer_name)} (${escapeHtml(o.customer_phone)})<br/>
+      <strong>Address:</strong> ${escapeHtml(o.delivery_address)}<br/>
+      <strong>Payment:</strong> ${escapeHtml(o.payment_method)} (Ref: ${escapeHtml(o.upi_utr)})
+    </div>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Product</th>
+        <th style="text-align:right;">Rate</th>
+        <th style="text-align:center;">Qty</th>
+        <th style="text-align:right;">Total</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>
+  <div class="total-box">Grand Total: ${formatINR(o.total_amount)}</div>
+  ${o.owner_note ? `<p style="font-size:13px;"><strong>Note:</strong> ${escapeHtml(o.owner_note)}</p>` : ""}
+  <div class="ftr">Thank you for shopping at ArdhSanik Canteen! सेवा • सम्मान • विश्वास</div>
+  <script>setTimeout(() => window.print(), 250);</script>
+</body>
+</html>`);
+  win.document.close();
 }
 
 // ---------------- Event Listeners & Init ----------------
