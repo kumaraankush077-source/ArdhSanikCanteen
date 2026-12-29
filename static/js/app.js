@@ -852,7 +852,8 @@ function printCustomerBill(o) {
     .total-box { text-align: right; font-size: 18px; font-weight: bold; color: #15803d; margin-bottom: 18px; }
     .ftr { text-align: center; font-size: 12px; color: #64748b; border-top: 1px dashed #cbd5e1; padding-top: 10px; }
     .no-print { margin-bottom: 14px; text-align: right; }
-    @media print { .no-print { display: none; } body { padding: 0; } }
+    @page { margin: 0; }
+    @media print { .no-print { display: none; } body { padding: 14mm; } }
   </style>
 </head>
 <body>
@@ -890,7 +891,10 @@ function printCustomerBill(o) {
   </table>
   <div class="total-box">Grand Total: ${formatINR(o.total_amount)}</div>
   ${o.owner_note ? `<p style="font-size:13px;"><strong>Note:</strong> ${escapeHtml(o.owner_note)}</p>` : ""}
-  <div class="ftr">Thank you for shopping at ArdhSanik Canteen! सेवा • सम्मान • विश्वास</div>
+  <div class="ftr">
+    Thank you for shopping at ArdhSanik Canteen! सेवा • सम्मान • विश्वास<br/>
+    <strong style="color:#15803d;">Shop Online: ${escapeHtml(window.location.origin)}/</strong>
+  </div>
 </body>
 </html>`;
   let frame = document.getElementById("printBillFrame");
