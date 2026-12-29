@@ -211,6 +211,7 @@ def init_db():
             unit TEXT NOT NULL DEFAULT '1 pc',
             rate REAL NOT NULL,
             discount_percent REAL NOT NULL DEFAULT 0,
+            stock_qty INTEGER NOT NULL DEFAULT 20,
             in_stock INTEGER NOT NULL DEFAULT 1,
             availability_note TEXT NOT NULL DEFAULT 'Available now',
             image_emoji TEXT NOT NULL DEFAULT '🛒',
@@ -262,6 +263,7 @@ def init_db():
 
     if USE_POSTGRES:
         cur.execute("ALTER TABLE products ADD COLUMN IF NOT EXISTS discount_percent REAL NOT NULL DEFAULT 0")
+        cur.execute("ALTER TABLE products ADD COLUMN IF NOT EXISTS stock_qty INTEGER NOT NULL DEFAULT 20")
         cur.execute("ALTER TABLE customers ADD COLUMN IF NOT EXISTS fixed_order_id TEXT NOT NULL DEFAULT ''")
     else:
         # Safe column migrations for existing SQLite databases
@@ -270,6 +272,9 @@ def init_db():
             cur.execute("ALTER TABLE products ADD COLUMN image_url TEXT NOT NULL DEFAULT ''")
         if "discount_percent" not in prod_cols:
             cur.execute("ALTER TABLE products ADD COLUMN discount_percent REAL NOT NULL DEFAULT 0")
+        if "stock_qty" not in prod_cols:
+            cur.execute("ALTER TABLE products ADD COLUMN stock_qty INTEGER NOT NULL DEFAULT 20")
+            cur.execute("UPDATE products SET stock_qty = 0 WHERE in_stock = 0")
 
         cust_cols = {r[1] for r in cur.execute("PRAGMA table_info(customers)").fetchall()}
         if "fixed_order_id" not in cust_cols:
@@ -350,6 +355,7 @@ def compute_buyer_price(rate, discount_percent):
 
 def row_to_product(row):
     discount_percent = float(row["discount_percent"] or 0) if "discount_percent" in row.keys() else 0.0
+    stock_qty = int(row["stock_qty"] if row["stock_qty"] is not None else 20) if "stock_qty" in row.keys() else 20
     rate = float(row["rate"])
     return {
         "id": row["id"],
@@ -360,6 +366,7 @@ def row_to_product(row):
         "rate": rate,
         "discount_percent": round(discount_percent, 2),
         "buyer_price": compute_buyer_price(rate, discount_percent),
+        "stock_qty": stock_qty,
         "in_stock": bool(row["in_stock"]),
         "availability_note": row["availability_note"],
         "image_emoji": row["image_emoji"],
@@ -694,6 +701,13 @@ def add_product():
         return jsonify({"error": "Discount must be a valid number."}), 400
     discount_percent = max(0.0, min(99.0, discount_percent))
 
+    try:
+        stock_qty = max(0, int(data.get("stock_qty", 20 if in_stock else 0)))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Stock count must be a whole number."}), 400
+    if stock_qty == 0:
+        in_stock = False
+
     if not name or rate <= 0:
         return jsonify({"error": "Product name and positive rate are required."}), 400
 
@@ -702,8 +716,8 @@ def add_product():
     cur = conn.execute(
         """
         INSERT INTO products
-        (name, brand, category, unit, rate, discount_percent, in_stock, availability_note, image_emoji, image_url, description, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (name, brand, category, unit, rate, discount_percent, stock_qty, in_stock, availability_note, image_emoji, image_url, description, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             name,
@@ -712,6 +726,7 @@ def add_product():
             unit,
             round(rate, 2),
             round(discount_percent, 2),
+            stock_qty,
             1 if in_stock else 0,
             availability_note,
             image_emoji,
@@ -767,7 +782,20 @@ def update_product(product_id):
     else:
         discount_percent = float(existing["discount_percent"] or 0) if "discount_percent" in existing.keys() else 0.0
 
-    in_stock = bool(data["in_stock"]) if "in_stock" in data else bool(existing["in_stock"])
+    existing_qty = int(existing["stock_qty"] if existing["stock_qty"] is not None else 20) if "stock_qty" in existing.keys() else 20
+    if "stock_qty" in data:
+        try:
+            stock_qty = max(0, int(data["stock_qty"]))
+        except (TypeError, ValueError):
+            conn.close()
+            return jsonify({"error": "Stock count must be a whole number."}), 400
+        in_stock = stock_qty > 0 if "in_stock" not in data else bool(data["in_stock"])
+        if stock_qty == 0:
+            in_stock = False
+    else:
+        in_stock = bool(data["in_stock"]) if "in_stock" in data else bool(existing["in_stock"])
+        stock_qty = 0 if not in_stock else (existing_qty if existing_qty > 0 else 10)
+
     availability_note = str(
         data.get("availability_note", existing["availability_note"])
     ).strip()
@@ -778,7 +806,7 @@ def update_product(product_id):
     conn.execute(
         """
         UPDATE products
-        SET name = ?, brand = ?, category = ?, unit = ?, rate = ?, discount_percent = ?, in_stock = ?,
+        SET name = ?, brand = ?, category = ?, unit = ?, rate = ?, discount_percent = ?, stock_qty = ?, in_stock = ?,
             availability_note = ?, image_emoji = ?, image_url = ?, description = ?, updated_at = ?
         WHERE id = ?
         """,
@@ -789,6 +817,7 @@ def update_product(product_id):
             unit,
             round(rate, 2),
             round(discount_percent, 2),
+            stock_qty,
             1 if in_stock else 0,
             availability_note,
             image_emoji,
@@ -901,12 +930,18 @@ def create_order():
         if not row:
             conn.close()
             return jsonify({"error": f"Product ID {pid} no longer exists."}), 400
-        if not row["in_stock"]:
+        avail_qty = int(row["stock_qty"] if row["stock_qty"] is not None else 20) if "stock_qty" in row.keys() else 20
+        if not row["in_stock"] or avail_qty <= 0:
             conn.close()
             return jsonify(
                 {
                     "error": f"{row['name']} is currently out of stock ({row['availability_note']})."
                 }
+            ), 400
+        if qty > avail_qty:
+            conn.close()
+            return jsonify(
+                {"error": f"Only {avail_qty} left in stock for {row['name']}."}
             ), 400
         disc = float(row["discount_percent"] or 0) if "discount_percent" in row.keys() else 0.0
         unit_price = compute_buyer_price(row["rate"], disc)
@@ -976,6 +1011,21 @@ def create_order():
         """,
         (customer_name, delivery_address, delivery_lat, delivery_lng, location_label, now, logged_phone),
     )
+    for it in verified_items:
+        p_row = conn.execute("SELECT stock_qty FROM products WHERE id = ?", (it["product_id"],)).fetchone()
+        cur_qty = int(p_row["stock_qty"] if p_row and p_row["stock_qty"] is not None else 20)
+        new_qty = max(0, cur_qty - int(it["qty"]))
+        new_in_stock = 1 if new_qty > 0 else 0
+        if new_qty == 0:
+            conn.execute(
+                "UPDATE products SET stock_qty = 0, in_stock = 0, availability_note = 'Currently out of stock', updated_at = ? WHERE id = ?",
+                (now, it["product_id"]),
+            )
+        else:
+            conn.execute(
+                "UPDATE products SET stock_qty = ?, in_stock = ?, updated_at = ? WHERE id = ?",
+                (new_qty, new_in_stock, now, it["product_id"]),
+            )
     conn.commit()
     settings = get_store_settings(conn)
     conn.close()

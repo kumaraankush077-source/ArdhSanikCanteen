@@ -229,17 +229,37 @@ async function uploadRowPhoto(productId, inputEl) {
 
 function renderProductsTable() {
   const filter = ($("adminSearch").value || "").toLowerCase();
-  const rows = ownerState.products.filter(
-    (p) =>
-      p.name.toLowerCase().includes(filter) ||
-      p.category.toLowerCase().includes(filter) ||
-      p.brand.toLowerCase().includes(filter)
-  );
+  const rows = ownerState.products
+    .filter(
+      (p) =>
+        p.name.toLowerCase().includes(filter) ||
+        p.category.toLowerCase().includes(filter) ||
+        p.brand.toLowerCase().includes(filter)
+    )
+    .sort((a, b) => {
+      const qa = Number(a.stock_qty ?? (a.in_stock ? 20 : 0));
+      const qb = Number(b.stock_qty ?? (b.in_stock ? 20 : 0));
+      if (qa !== qb) return qa - qb;
+      return a.name.localeCompare(b.name);
+    });
+
+  const outCnt = ownerState.products.filter((p) => !p.in_stock || Number(p.stock_qty ?? 0) === 0).length;
+  const lowCnt = ownerState.products.filter((p) => {
+    const q = Number(p.stock_qty ?? 0);
+    return p.in_stock && q > 0 && q <= 5;
+  }).length;
+  const pill = $("stockSummaryPill");
+  if (pill) {
+    pill.textContent = `Out of Stock: ${outCnt} | Low Stock (≤5): ${lowCnt}`;
+  }
 
   $("adminProductRows").innerHTML = rows
     .map(
-      (p) => `
-      <tr>
+      (p) => {
+        const qty = Number(p.stock_qty ?? (p.in_stock ? 20 : 0));
+        const rowBg = qty === 0 ? "background:#fef2f2;" : qty <= 5 ? "background:#fff7ed;" : "";
+        return `
+      <tr style="${rowBg}">
         <td>
           ${
             p.image_url
@@ -266,6 +286,9 @@ function renderProductsTable() {
           <strong id="buyer-${p.id}" style="color:var(--green-dark);">${formatINR(p.buyer_price ?? p.rate)}</strong>
         </td>
         <td>
+          <input type="number" step="1" min="0" class="inline-input" style="width:72px; font-weight:700; color:${qty === 0 ? "var(--danger)" : qty <= 5 ? "var(--orange-dark)" : "var(--green-dark)"};" id="qty-${p.id}" value="${qty}" oninput="scheduleAutoSaveProduct(${p.id})" onchange="saveProductRow(${p.id}, true)" />
+        </td>
+        <td>
           <select class="inline-input" id="stock-${p.id}" onchange="saveProductRow(${p.id}, true)">
             <option value="true" ${p.in_stock ? "selected" : ""}>In Stock</option>
             <option value="false" ${!p.in_stock ? "selected" : ""}>Out of Stock</option>
@@ -282,7 +305,8 @@ function renderProductsTable() {
           <small id="prod-saved-${p.id}" style="color:var(--green-dark); font-size:0.7rem;"></small>
         </td>
       </tr>
-    `
+    `;
+      }
     )
     .join("");
 }
@@ -349,15 +373,16 @@ async function saveProductRow(id, isAuto = false) {
   if (isNaN(rate) || rate <= 0) return;
 
   const discount_percent = Math.max(0, Math.min(99, parseFloat($(`disc-${id}`)?.value || 0) || 0));
+  const stock_qty = Math.max(0, parseInt($(`qty-${id}`)?.value || 0, 10) || 0);
   const name = ($(`name-${id}`)?.value || "").trim();
   const unit = ($(`unit-${id}`)?.value || "").trim();
-  const in_stock = $(`stock-${id}`).value === "true";
+  const in_stock = stock_qty === 0 ? false : $(`stock-${id}`).value === "true";
   const availability_note = $(`note-${id}`).value.trim();
 
   const res = await fetch(`/api/products/${id}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name, unit, rate, discount_percent, in_stock, availability_note }),
+    body: JSON.stringify({ name, unit, rate, discount_percent, stock_qty, in_stock, availability_note }),
   });
   const data = await res.json();
   if (!res.ok) {
@@ -368,6 +393,8 @@ async function saveProductRow(id, isAuto = false) {
   if (idx !== -1) ownerState.products[idx] = data;
   const buyerEl = $(`buyer-${id}`);
   if (buyerEl) buyerEl.textContent = formatINR(data.buyer_price);
+  const stockSel = $(`stock-${id}`);
+  if (stockSel) stockSel.value = data.in_stock ? "true" : "false";
   renderLiveEditedPreview(data);
 
   const badge = $(`prod-saved-${id}`);
@@ -412,6 +439,7 @@ async function addNewProduct(e) {
     unit: $("newProdUnit").value.trim(),
     rate: parseFloat($("newProdRate").value),
     discount_percent: Math.max(0, Math.min(99, parseFloat($("newProdDiscount").value || 0) || 0)),
+    stock_qty: Math.max(0, parseInt($("newProdQty").value || 0, 10) || 0),
     image_emoji: $("newProdEmoji").value.trim() || "🛒",
     image_url,
     in_stock: $("newProdStock").value === "true",
