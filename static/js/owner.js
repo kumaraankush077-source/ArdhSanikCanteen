@@ -733,12 +733,7 @@ function printOrderBill(orderId) {
     )
     .join("");
 
-  const win = window.open("", "_blank", "width=760,height=860");
-  if (!win) {
-    showToast("Please allow popups to print the bill.");
-    return;
-  }
-  win.document.write(`<!DOCTYPE html>
+  const billHtml = `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="UTF-8" />
@@ -794,10 +789,23 @@ function printOrderBill(orderId) {
   <div class="total-box">Grand Total: ${formatINR(o.total_amount)}</div>
   ${o.owner_note ? `<p style="font-size:13px;"><strong>Note:</strong> ${escapeHtml(o.owner_note)}</p>` : ""}
   <div class="ftr">Thank you for shopping at ArdhSanik Canteen! सेवा • सम्मान • विश्वास</div>
-  <script>setTimeout(() => window.print(), 250);</script>
 </body>
-</html>`);
-  win.document.close();
+</html>`;
+  let frame = document.getElementById("printBillFrame");
+  if (!frame) {
+    frame = document.createElement("iframe");
+    frame.id = "printBillFrame";
+    frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;";
+    document.body.appendChild(frame);
+  }
+  const fdoc = frame.contentWindow.document;
+  fdoc.open();
+  fdoc.write(billHtml);
+  fdoc.close();
+  setTimeout(() => {
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
+  }, 200);
 }
 
 async function deleteOwnerOrder(orderId, orderCode) {
