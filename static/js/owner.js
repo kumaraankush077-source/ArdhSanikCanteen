@@ -742,11 +742,15 @@ async function deleteCustomerDetails(phone) {
 }
 
 async function clearAllCustomers() {
-  if (!confirm("⚠️ Delete ALL saved customer details (names, phones, addresses, locations) from database to free storage?")) return;
+  if (!confirm("⚠️ Delete ALL customer details, order IDs, order details, and payment transactions permanently?")) return;
   const res = await fetch("/api/owner/customers/clear-all", { method: "DELETE" });
   const data = await res.json();
   if (res.ok) {
-    showToast(`Cleared ${data.deleted_count} customer record(s) from database`);
+    ownerState.orders = [];
+    if (ownerState.knownOrderIds) ownerState.knownOrderIds.clear();
+    renderOrdersList();
+    renderTransactionsTable();
+    showToast(`Cleared ${data.deleted_customers} customer(s) & ${data.deleted_orders} order(s)/transactions`);
   }
 }
 

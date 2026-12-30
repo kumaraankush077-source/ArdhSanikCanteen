@@ -1283,11 +1283,18 @@ def delete_customer_details(phone):
 @owner_required
 def clear_all_customers():
     conn = get_db()
-    cur = conn.execute("DELETE FROM customers")
+    del_orders = conn.execute("DELETE FROM orders").rowcount
+    del_customers = conn.execute("DELETE FROM customers").rowcount
     conn.commit()
-    deleted_count = cur.rowcount
     conn.close()
-    return jsonify({"ok": True, "deleted_count": deleted_count})
+    return jsonify(
+        {
+            "ok": True,
+            "deleted_count": del_customers,
+            "deleted_orders": del_orders,
+            "deleted_customers": del_customers,
+        }
+    )
 
 
 @app.route("/api/bhim-upi-link", methods=["GET"])
