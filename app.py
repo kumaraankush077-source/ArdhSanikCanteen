@@ -412,7 +412,7 @@ def ensure_customer_fixed_order_id(conn, phone):
         return ""
     fid = (row["fixed_order_id"] if "fixed_order_id" in row.keys() else "") or ""
     if not fid:
-        fid = f"ASC-{1000 + int(row['id'])}"
+        fid = f"ASC-{999 + int(row['id'])}"
         conn.execute("UPDATE customers SET fixed_order_id = ? WHERE id = ?", (fid, row["id"]))
         conn.commit()
     return fid
@@ -1285,6 +1285,11 @@ def clear_all_customers():
     conn = get_db()
     del_orders = conn.execute("DELETE FROM orders").rowcount
     del_customers = conn.execute("DELETE FROM customers").rowcount
+    if USE_POSTGRES:
+        conn.execute("ALTER SEQUENCE customers_id_seq RESTART WITH 1")
+        conn.execute("ALTER SEQUENCE orders_id_seq RESTART WITH 1")
+    else:
+        conn.execute("DELETE FROM sqlite_sequence WHERE name IN ('customers', 'orders')")
     conn.commit()
     conn.close()
     return jsonify(
